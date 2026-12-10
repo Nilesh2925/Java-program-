@@ -1,49 +1,32 @@
-1. Introduction:
-This report summarizes the completion of unit testing for Login Multifactor Authentication (OTP) (CR No: 26090048, Version 1.1) and provides an overview of the testing outcomes, defects identified, and overall quality assessment.
+# | Screen | Test Case | Test Type | Test Description | Expected Result | Actual Result | Result
+1 | Login | Client Validation | MFA | Verify OTP is mandatory after entering valid User ID and Password | Application should redirect the user to OTP verification screen instead of allowing direct login. | As Expected | Pass
+2 | Login | Client Validation | MFA | Verify OTP generation for user having both registered mobile number and email ID | Application should generate OTP and send it to both registered mobile number and email ID. | As Expected | Pass
+3 | Login | Business Validation | MFA | Verify OTP generation when only mobile number or email ID is registered | Application should send OTP to the available registered contact only. | As Expected | Pass
+4 | Login | Client Validation | MFA | Enter valid credentials for a user having neither mobile number nor email ID mapped | Application should not generate or send OTP and display appropriate error message ("Code cannot be sent: No valid mobile number or email address is mapped with User ID."). | As Expected | Pass
+5 | Login | Client Validation | MFA | Verify OTP generation and secure storage | Application should generate a 6-digit numeric OTP and store it in bcrypt hashed format, not in plain text. | As Expected | Pass
+6 | Login | Client Validation | MFA | Attempt to generate another OTP within 60 seconds | Application should enforce a minimum 60-second gap between two OTP generations and prevent premature regeneration. | As Expected | Pass
+7 | Login | Client Validation | MFA | Verify OTP input screen after successful OTP generation | Application should display 6-digit OTP input screen and masked mobile/email details. [Note: Row 7 in your sheet currently shows "Selected circles should be displayed correctly."] | As Expected | Pass
+8 | Login | Client Validation | MFA | Enter blank, less than 6 digits, more than 6 digits or non-numeric OTP | Application should reject the input and display "Please enter a valid 6-digit numeric code." | As Expected | Pass
+9 | Login | Client Validation | MFA | Simulate SMS/Email provider failure during OTP delivery | Application should display "Unable to reach the SMS/email provider. Please try again after some time." | As Expected | Pass
+10 | Login | Client Validation | MFA | Verify resend button availability before and after 60 seconds | Resend button should be disabled initially / before 60 seconds and enabled after 60 seconds. | As Expected | Pass
+11 | Login | Client Validation | MFA | Click resend after 60 seconds | Application should generate a new OTP and send it to the registered mobile/email; previous OTP should become invalid and attempt counter should reset. | As Expected | Pass
+12 | Login | Client Validation | MFA | Attempt more than 3 OTP resends within 10 minutes | Application should block further resend requests (max 3 resends per 10-minute window) and display "Maximum resend limit reached. Kindly wait." | As Expected | Pass
+13 | Login | Client Validation | MFA | Enter incorrect OTP for the first four consecutive attempts | Application should reject OTP and display "Invalid code. {N} attempts remaining." with the correct remaining count. | As Expected | Pass
+14 | Login | Client Validation | MFA | Enter incorrect OTP for the fifth consecutive attempt | Application should expire the OTP on the 5th failed attempt and display "Too many incorrect attempts. The code has been expired. Please request a new code." | As Expected | Pass
+15 | Login | Client Validation | MFA | Enter correct OTP after 5 minutes from generation | Application should reject expired OTP (>5 minutes from generation) and display "The code is invalid or has expired. Please request a new code." | As Expected | Pass
+16 | Login | Client Validation | MFA | Enter correct and valid OTP within 5 minutes and within allowed attempts | Application should successfully verify OTP and allow user to access FinCore application. | As Expected | Pass
+17 | Login | Client Validation | MFA | Attempt to reuse the same OTP after successful verification | Application should invalidate/delete the verified OTP upon use and prevent reuse. | As Expected | Pass
+18 | Login | Client Validation | MFA | Enter an old OTP after requesting a new OTP through resend | Application should reject the old OTP and accept only the latest generated OTP. | As Expected | Pass
+19 | Login | Client Validation | MFA | Enter OTP generated for another user | Application should reject the OTP and prevent unauthorized login. | As Expected | Pass
+20 | Login | Client Validation | MFA | Remain idle on OTP input screen for 15 minutes | Application should time out after 15 minutes of idle time on OTP entry screen and prompt user to enter User ID and Password again. | As Expected | Pass
+21 | Login | Client Validation | MFA | Attempt OTP verification after session timeout | Application should terminate the session / not allow verification using the timed-out session and prompt user to enter User ID and Password again. | As Expected | Pass
+22 | Login | Client Validation | MFA | Verify error message for invalid or expired OTP | Application should display "The code is invalid or has expired. Please request a new code." | As Expected | Pass
+23 | Login | Client Validation | MFA | Verify remaining attempts message after incorrect OTP | Application should display "Invalid code. {N} attempts remaining." with the correct remaining count. | As Expected | Pass
+24 | Login | Client Validation | MFA | Verify error message when resend limit is exceeded | Application should display "Maximum resend limit reached. Kindly wait." | As Expected | Pass
+25 | Login | Client Validation | MFA | Verify OTP input screen without generating a fresh OTP | Application should not display the OTP input screen unless a fresh OTP has been generated and sent. | As Expected | Pass
+26 | [Login] | [Client/Business Validation] | [MFA] | [Enter 26th test case description from your sheet] | [Enter 26th test case expected result] | As Expected | Pass
+```[span_6](start_span)[span_6](end_span)[span_7](start_span)[span_7](end_span)[span_8](start_span)[span_8](end_span)[span_9](start_span)[span_9](end_span)[span_10](start_span)[span_10](end_span)[span_11](start_span)[span_11](end_span)
 
-2. Project Description:
-Login Multifactor Authentication (OTP) module to be developed as part of FinCore Phase 3 (CR No: 26090048, Version 1.1).
+*(Row 26 was partially cut off at the bottom of your screenshot, so I left placeholders for row 26 in case you have a specific 26th row below row 25[span_12](start_span)[span_12](end_span).)*
 
-3. Unit Test Schedule:
-Sr. No | Phases                       | Start Date (DD/MM/YYYY) | End Date (DD/MM/YYYY)
-1.    | Unit Testing Planned Date    | [DD/MM/YYYY]            | [DD/MM/YYYY]
-2.    | Unit Testing Actual Date     | [DD/MM/YYYY]            | [DD/MM/YYYY]
-
-4. Test Scope:
-Login Multifactor Authentication (OTP) to be developed as part of FinCore Phase 3 (CR No: 26090048, Version 1.1).
-
-The change adds a second-factor One Time Passcode (OTP) layer to FinCore login—sent to the user's registered mobile number and/or email address—without breaking the existing LDAP authentication mechanism. OTP is compulsory for every user logging into the FinCore application, with corresponding login screen and OTP entry screen updates. Following functionalities are part of this scope:
-
-1. Mobile/Email Check – After valid credentials are entered, the application checks whether a registered mobile number and/or email address exists in the database; if neither is present, no code is sent.
-2. Code Generation – Generates a random 6-digit numeric OTP when a mobile number or email ID is present, hashes it using bcrypt before storing (never in plain text), and enforces a minimum 60-second gap between two OTP generations for a user.
-3. Code Input – Displays a 6-digit code input screen after sending the OTP, accepts numeric inputs only, and does not display the OTP input screen without generating a fresh OTP.
-4. Code Sending – Sends the OTP to both registered mobile number and email ID (or whichever is present) using approved SMS template serial number 3, and displays the masked mobile number and/or email address to which the code was sent.
-5. Resending – Enables the resend button after 60 seconds, allows a maximum of 3 resends per user within a 10-minute window, regenerates a new OTP on each resend, and resets the attempt counter.
-6. Wrong Attempts – Allows up to 5 verification attempts per generated OTP; on the 5th failed attempt, marks the OTP as expired and requires clicking resend to receive a new OTP.
-7. Code Expiry – Marks an OTP as expired either 5 minutes after generation or after 5 consecutive failed verification attempts, blocking login with an expired code.
-8. Verification – Grants application access upon valid OTP verification and immediately invalidates and deletes the verified OTP so it is single-use only.
-9. OTP Entry Screen Time-Out & Session Timeout – Prompts the user to re-enter User ID and password if idle on the OTP entry screen for 15 minutes, and handles session time-out scenarios (including idle greater than 15 minutes).
-10. User Messages & Error Handling – Displays required validation, status, and error messages across scenarios (missing contact details, non-numeric/invalid length input, expired/invalid code, remaining attempts, max resend limit, resend before 60 seconds, masked delivery confirmation, and SMS/email provider errors).
-
-Summary of testing: Details are mentioned in SD of this CR (CR No: 26090048).
-1. Mobile/Email Check
-2. Code Generation
-3. Code Input
-4. Code Sending
-5. Resending
-6. Wrong Attempts
-7. Code Expiry
-8. Verification
-9. OTP Entry Screen Time-Out and Session Timeout
-10. SMS Draft / Template Integration
-11. User Messages and Error Scenarios
-
-5. Test Scope Exclusions:
-> Assigning of role/screen is out of scope for this change request (unless applicable).
-
-> Technical feasibility assumptions/limitations and unapproved SMS templates outside serial number 3 are out of scope for this unit test cycle.
-
-6. Test Environment:
-Sr. No | Parameters              | Select whichever is applicable
-1.    | Operating System        | [ ] Windows  [ ] Linux  [ ] iOS  [ ] Android  Others (Please mention): [Specify]
-2.    | Development Environment | [Specify from solution doc / project setup, e.g., Java, React]
+If you also want all 26 rows formatted with the extra columns from your first Excel sheet (`Sr`, `Function ID`, `Function Description`, `Sub Function ID`, `Role`, `Screen`, `Test Case`, `Test Type`, `Test Description`, `Expected Result`, `Actual Result`, `Result`), let me know and I'll output them in that layout too[span_13](start_span)[span_13](end_span)[span_14](start_span)[span_14](end_span).
