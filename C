@@ -1,255 +1,49 @@
-package com.fincore.commonutilities.security;
+1. Introduction:
+This report summarizes the completion of unit testing for Login Multifactor Authentication (OTP) (CR No: 26090048, Version 1.1) and provides an overview of the testing outcomes, defects identified, and overall quality assessment.
 
-import com.fincore.commonutilities.util.DatabaseEncryptionUtil;
-import org.springframework.core.MethodParameter;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
-import org.springframework.http.MediaType;
-import org.springframework.http.converter.HttpMessageConverter;
-import org.springframework.http.server.ServerHttpRequest;
-import org.springframework.http.server.ServerHttpResponse;
-import org.springframework.web.bind.annotation.ControllerAdvice;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+2. Project Description:
+Login Multifactor Authentication (OTP) module to be developed as part of FinCore Phase 3 (CR No: 26090048, Version 1.1).
 
-import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+3. Unit Test Schedule:
+Sr. No | Phases                       | Start Date (DD/MM/YYYY) | End Date (DD/MM/YYYY)
+1.    | Unit Testing Planned Date    | [DD/MM/YYYY]            | [DD/MM/YYYY]
+2.    | Unit Testing Actual Date     | [DD/MM/YYYY]            | [DD/MM/YYYY]
 
-@ControllerAdvice
-@Order(Ordered.HIGHEST_PRECEDENCE)
-public class DatabaseDecryptionResponseBodyAdvice
-        implements ResponseBodyAdvice<Object> {
+4. Test Scope:
+Login Multifactor Authentication (OTP) to be developed as part of FinCore Phase 3 (CR No: 26090048, Version 1.1).
 
-    private final DatabaseEncryptionUtil encryptionUtil;
+The change adds a second-factor One Time Passcode (OTP) layer to FinCore login—sent to the user's registered mobile number and/or email address—without breaking the existing LDAP authentication mechanism. OTP is compulsory for every user logging into the FinCore application, with corresponding login screen and OTP entry screen updates. Following functionalities are part of this scope:
 
-    public DatabaseDecryptionResponseBodyAdvice(
-            DatabaseEncryptionUtil encryptionUtil) {
+1. Mobile/Email Check – After valid credentials are entered, the application checks whether a registered mobile number and/or email address exists in the database; if neither is present, no code is sent.
+2. Code Generation – Generates a random 6-digit numeric OTP when a mobile number or email ID is present, hashes it using bcrypt before storing (never in plain text), and enforces a minimum 60-second gap between two OTP generations for a user.
+3. Code Input – Displays a 6-digit code input screen after sending the OTP, accepts numeric inputs only, and does not display the OTP input screen without generating a fresh OTP.
+4. Code Sending – Sends the OTP to both registered mobile number and email ID (or whichever is present) using approved SMS template serial number 3, and displays the masked mobile number and/or email address to which the code was sent.
+5. Resending – Enables the resend button after 60 seconds, allows a maximum of 3 resends per user within a 10-minute window, regenerates a new OTP on each resend, and resets the attempt counter.
+6. Wrong Attempts – Allows up to 5 verification attempts per generated OTP; on the 5th failed attempt, marks the OTP as expired and requires clicking resend to receive a new OTP.
+7. Code Expiry – Marks an OTP as expired either 5 minutes after generation or after 5 consecutive failed verification attempts, blocking login with an expired code.
+8. Verification – Grants application access upon valid OTP verification and immediately invalidates and deletes the verified OTP so it is single-use only.
+9. OTP Entry Screen Time-Out & Session Timeout – Prompts the user to re-enter User ID and password if idle on the OTP entry screen for 15 minutes, and handles session time-out scenarios (including idle greater than 15 minutes).
+10. User Messages & Error Handling – Displays required validation, status, and error messages across scenarios (missing contact details, non-numeric/invalid length input, expired/invalid code, remaining attempts, max resend limit, resend before 60 seconds, masked delivery confirmation, and SMS/email provider errors).
 
-        this.encryptionUtil = encryptionUtil;
-    }
+Summary of testing: Details are mentioned in SD of this CR (CR No: 26090048).
+1. Mobile/Email Check
+2. Code Generation
+3. Code Input
+4. Code Sending
+5. Resending
+6. Wrong Attempts
+7. Code Expiry
+8. Verification
+9. OTP Entry Screen Time-Out and Session Timeout
+10. SMS Draft / Template Integration
+11. User Messages and Error Scenarios
 
-    @Override
-    public boolean supports(
-            MethodParameter returnType,
-            Class<? extends HttpMessageConverter<?>> converterType) {
+5. Test Scope Exclusions:
+> Assigning of role/screen is out of scope for this change request (unless applicable).
 
-        return true;
-    }
+> Technical feasibility assumptions/limitations and unapproved SMS templates outside serial number 3 are out of scope for this unit test cycle.
 
-    @Override
-    public Object beforeBodyWrite(
-            Object body,
-            MethodParameter returnType,
-            MediaType selectedContentType,
-            Class<? extends HttpMessageConverter<?>> selectedConverterType,
-            ServerHttpRequest request,
-            ServerHttpResponse response) {
-
-        if (body == null) {
-            return null;
-        }
-
-    
-
-        decryptResponseWrapper(body);
-
-        return body;
-    }
-
-    /**
-     * Handles response wrapper objects such as ResponseVO.
-     *
-     * We do not modify the native-query TupleBackedMap directly.
-     * Instead, we create a new mutable structure and replace the
-     * result inside the existing response object.
-     */
-    private void decryptResponseWrapper(Object response) {
-
-        try {
-
-            Method getResult = response.getClass().getMethod("getResult");
-
-            Method setResult = findSetResultMethod(response.getClass());
-
-            Object result = getResult.invoke(response);
-
-            Object decryptedResult = decryptValue(result);
-
-            if (setResult != null) {
-
-                setResult.invoke(
-                        response,
-                        decryptedResult);
-            }
-
-        } catch (NoSuchMethodException ignored) {
-
-            /*
-             * Not a ResponseVO-style wrapper.
-             * Process the object directly.
-             */
-            decryptValue(response);
-
-        } catch (Exception e) {
-
-            throw new IllegalStateException(
-                    "Unable to process database encrypted response.",
-                    e);
-        }
-    }
-
-    /**
-     * Recursively creates NEW mutable collections/maps.
-     *
-     * This is important because native JPA query results can be
-     * TupleBackedMap instances which cannot be modified.
-     */
-    private Object decryptValue(Object value) {
-
-        if (value == null) {
-            return null;
-        }
-
-        /*
-         * String value.
-         *
-         * A String itself does not tell us whether it is EMAIL or
-         * PHONE_NUMBER, so sensitive-field decryption is handled
-         * when processing Map entries.
-         */
-        if (value instanceof String) {
-            return value;
-        }
-
-        /*
-         * Map:
-         *
-         * NEVER modify the original Map.
-         *
-         * Create a new LinkedHashMap instead.
-         */
-        if (value instanceof Map<?, ?> map) {
-
-            Map<Object, Object> decryptedMap = new LinkedHashMap<>();
-
-            for (Map.Entry<?, ?> entry : map.entrySet()) {
-
-                Object key = entry.getKey();
-                Object childValue = entry.getValue();
-
-                if (key != null
-                        && childValue instanceof String stringValue
-                        && isSensitiveField(key.toString())) {
-
-                    if (encryptionUtil.isEncrypted(stringValue)) {
-
-                        decryptedMap.put(
-                                key,
-                                encryptionUtil.decrypt(stringValue));
-
-                    } else {
-
-                        decryptedMap.put(
-                                key,
-                                stringValue);
-                    }
-
-                } else {
-
-                    decryptedMap.put(
-                            key,
-                            decryptValue(childValue));
-                }
-            }
-
-            return decryptedMap;
-        }
-
-        /*
-         * List:
-         *
-         * Create a new mutable List.
-         */
-        if (value instanceof List<?> list) {
-
-            List<Object> decryptedList = new ArrayList<>(list.size());
-
-            for (Object item : list) {
-
-                decryptedList.add(
-                        decryptValue(item));
-            }
-
-            return decryptedList;
-        }
-
-        /*
-         * Handle other Iterable implementations.
-         */
-        if (value instanceof Iterable<?> iterable) {
-
-            List<Object> decryptedList = new ArrayList<>();
-
-            for (Object item : iterable) {
-
-                decryptedList.add(
-                        decryptValue(item));
-            }
-
-            return decryptedList;
-        }
-
-        /*
-         * For normal objects, leave them untouched.
-         *
-         * Entity responses are already handled by the Hibernate
-         * PostLoad listener.
-         */
-        return value;
-    }
-
-    private Method findSetResultMethod(
-            Class<?> responseClass) {
-
-        try {
-
-            return responseClass.getMethod(
-                    "setResult",
-                    Map.class);
-
-        } catch (NoSuchMethodException ignored) {
-        }
-
-        /*
-         * Fallback for generic Object parameter.
-         */
-        for (Method method : responseClass.getMethods()) {
-
-            if ("setResult".equals(method.getName())
-                    && method.getParameterCount() == 1) {
-
-                return method;
-            }
-        }
-
-        return null;
-    }
-
-    private boolean isSensitiveField(
-            String fieldName) {
-
-        return "EMAIL".equalsIgnoreCase(fieldName)
-                || "EMAIL_ADDRESS".equalsIgnoreCase(fieldName)
-                || "PHONE_NUMBER".equalsIgnoreCase(fieldName)
-                || "PHONE".equalsIgnoreCase(fieldName)
-                || "MOBILE_NUMBER".equalsIgnoreCase(fieldName)
-                || "MOBILE".equalsIgnoreCase(fieldName)
-                || "email".equalsIgnoreCase(fieldName)
-                || "emailAddress".equalsIgnoreCase(fieldName)
-                || "phoneNumber".equalsIgnoreCase(fieldName)
-                || "phone".equalsIgnoreCase(fieldName)
-                || "mobileNumber".equalsIgnoreCase(fieldName);
-    }
-}
+6. Test Environment:
+Sr. No | Parameters              | Select whichever is applicable
+1.    | Operating System        | [ ] Windows  [ ] Linux  [ ] iOS  [ ] Android  Others (Please mention): [Specify]
+2.    | Development Environment | [Specify from solution doc / project setup, e.g., Java, React]
