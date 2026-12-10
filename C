@@ -1,3 +1,20 @@
+
+Login_MFA (OTP) module to be developed as part of FinCore Phase-3 (CR No: 26090048, Version 1.1). 1) Checking registered mobile number and/or email ID after valid login credentials. 2) Generating 6-digit OTP hashed with bcrypt with a 60-second generation gap. 3) Sending OTP to registered mobile/email using approved SMS template serial no. 3 and displaying masked contact details. 4) Supporting OTP resend (after 60s, max 3 within 10 minutes), wrong-attempt tracking (max 5 attempts), 5-minute OTP expiry, and one-time verification. 5) Handling 15-minute OTP screen idle timeout, session timeout, and user validation/error messages.
+```[span_2](start_span)[span_2](end_span)[span_3](start_span)[span_3](end_span)[span_4](start_span)[span_4](end_span)[span_5](start_span)[span_5](end_span)[span_6](start_span)[span_6](end_span)[span_7](start_span)[span_7](end_span)
+
+### Option 2: Short Version (For Compact Cells)
+```text
+Login Multifactor Authentication (OTP) to be developed as part of FinCore Phase-3 (CR No: 26090048, Version 1.1) for second-factor OTP verification on login while keeping existing LDAP authentication intact.
+```[span_8](start_span)[span_8](end_span)[span_9](start_span)[span_9](end_span)
+
+### Option 3: Single-Line Plain Text (No Line Breaks)
+```text
+Login Multifactor Authentication (OTP) module as part of FinCore Phase-3 (CR No: 26090048 v1.1): mobile/email check, 6-digit bcrypt-hashed OTP generation, delivery via SMS template 3, resend/attempt/expiry/verification rules, 15-min timeout, and user messages.
+```[span_10](start_span)[span_10](end_span)[span_11](start_span)[span_11](end_span)[span_12](start_span)[span_12](end_span)[span_13](start_span)[span_13](end_span)[span_14](start_span)[span_14](end_span)[span_15](start_span)[span_15](end_span)
+
+
+
+
 # | Screen | Test Case | Test Type | Test Description | Expected Result | Actual Result | Result
 1 | Login | Client Validation | MFA | Verify OTP is mandatory after entering valid User ID and Password | Application should redirect the user to OTP verification screen instead of allowing direct login. | As Expected | Pass
 2 | Login | Client Validation | MFA | Verify OTP generation for user having both registered mobile number and email ID | Application should generate OTP and send it to both registered mobile number and email ID. | As Expected | Pass
