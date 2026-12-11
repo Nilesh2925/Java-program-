@@ -1,3 +1,35 @@
+test steps | Expected Output
+1. Navigate to FinCore Login screen. 2. Enter valid User ID and Password. 3. Click Login. | Application redirects the user to the OTP verification screen instead of allowing direct login.
+1. Enter valid User ID and Password mapped with both registered mobile number and email ID. 2. Click Login. 3. Check SMS/email delivery and masked contact message on OTP screen. | Application generates a 6-digit OTP and sends it to both registered mobile number and email ID; displays "Code sent to ***1234 and a***o@sbi.co.in".
+1. Enter valid User ID and Password mapped with only mobile number (or only email ID). 2. Click Login. 3. Verify delivery channel and masked contact message. | Application sends OTP only to the available registered contact and displays "Code sent to ***1234" or "Code sent to a***o@sbi.co.in".
+1. Enter valid User ID and Password having no mobile number or email ID in database. 2. Click Login. | Application does not generate or send OTP and displays "Code cannot be sent: No valid mobile number or email address is mapped with User ID."
+1. Log in with valid credentials to trigger OTP generation. 2. Check OTP table/record in backend database. | Application generates a 6-digit numeric OTP and stores it in bcrypt hashed format, not in plain text.
+1. Log in with valid credentials to generate an OTP. 2. Attempt to trigger a fresh OTP generation within 60 seconds. | Application enforces the minimum 60-second gap between two OTP generations and prevents premature generation.
+1. Enter valid User ID and Password with registered mobile/email. 2. Click Login. 3. Inspect the OTP Entry Screen UI. | Application displays the 6-digit numeric OTP input screen along with masked mobile number and/or email details.
+1. Generate OTP and reach OTP Entry Screen. 2. Enter blank, fewer than 6 digits, more than 6 digits, or non-numeric characters. 3. Submit OTP. | Application rejects the input and displays "Please enter a valid 6-digit numeric code."
+1. Simulate SMS/Email gateway or API failure. 2. Enter valid User ID and Password and click Login. | Application displays "Unable to reach the SMS/email provider. Please try again after some time."
+1. Reach OTP Entry Screen after OTP generation. 2. Check Resend button state before 60 seconds (and click if clickable). 3. Wait 60 seconds and check Resend button state. | Resend button is disabled initially / before 60 seconds (or displays "Please wait (N) seconds before requesting another code.") and becomes enabled after 60 seconds.
+1. Generate OTP and wait 60 seconds. 2. Click the Resend button. 3. Check new OTP delivery and attempt counter. | Application generates a new OTP, sends it to registered mobile/email (displaying "New Code/OTP sent to..."), invalidates the previous OTP, and resets the attempt counter.
+1. Generate initial OTP. 2. Resend OTP 3 times (waiting 60 seconds each time) within a 10-minute window. 3. Attempt a 4th resend within the same 10-minute window. | Application blocks further resend requests and displays "Maximum resend limit reached. Kindly wait."
+1. Reach OTP Entry Screen. 2. Enter an incorrect 6-digit OTP for attempts 1, 2, 3, and 4. | Application rejects each incorrect OTP and displays "Invalid code. {N} attempts remaining." with the decreasing remaining count (4, 3, 2, 1).
+1. Enter 4 consecutive incorrect OTPs. 2. Enter a 5th consecutive incorrect 6-digit OTP. | Application marks the OTP as expired and displays "Too many incorrect attempts. The code has been expired. Please request a new code."
+1. Generate OTP and wait more than 5 minutes. 2. Enter the generated 6-digit OTP and submit. | Application rejects the expired OTP, blocks login, and displays "The code is invalid or has expired. Please request a new code."
+1. Generate OTP. 2. Enter the correct 6-digit OTP within 5 minutes and within 5 attempts. 3. Submit OTP. | Application successfully verifies the OTP and grants the user access to the FinCore application.
+1. Log in successfully using a valid OTP. 2. Attempt to verify or reuse the same OTP again. | Application immediately invalidates/deletes the verified OTP after use and prevents reuse.
+1. Generate first OTP. 2. Wait 60 seconds and click Resend to receive a second OTP. 3. Enter the first (old) OTP and submit. | Application rejects the old OTP and accepts only the latest generated OTP.
+1. Generate OTP for User A and User B. 2. On User A's OTP Entry Screen, enter User B's OTP and submit. | Application rejects the cross-user OTP and prevents unauthorized login.
+1. Log in with valid credentials to reach OTP Entry Screen. 2. Leave the OTP Entry Screen idle for 15 minutes without interaction. | Application times out the OTP screen after 15 minutes of inactivity and prompts the user to enter User ID and Password again.
+1. Allow the session to time out (>15 minutes idle). 2. Enter OTP and click Submit. | Application does not allow verification using the timed-out session and displays "Your session has timed out. Please log in again."
+1. Submit an invalid or expired (>5 min) OTP. 2. Verify the exact on-screen message text. | Application displays "The code is invalid or has expired. Please request a new code."
+1. Submit an incorrect OTP (attempts 1 to 4). 2. Verify the exact on-screen message text and remaining count. | Application displays "Invalid code. {N} attempts remaining." with the accurate remaining count.
+1. Exhaust the maximum 3 resends within 10 minutes. 2. Attempt another resend and check the message text. | Application displays "Maximum resend limit reached. Kindly wait."
+1. Attempt to access or load the OTP Entry Screen URL/route directly without generating a fresh OTP. | Application does not display the OTP input screen unless a fresh OTP has been generated and sent.
+1. Trigger login OTP for a registered mobile number. 2. Inspect the delivered SMS text against approved SMS templates in SD. | Application sends the OTP using approved SMS text template serial number 3.
+
+
+
+
+
 Login Multifactor Authentication (OTP)
 
 Purpose
