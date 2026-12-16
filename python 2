@@ -1,43 +1,286 @@
-/**
- * Decrypts sensitive user fields returned by native SQL queries.
- *
- * IMPORTANT:
- * JPA AttributeConverter works automatically when a User entity
- * is loaded.
- *
- * However, native queries returning Map<String, Object> bypass
- * the entity converter.
- *
- * Therefore EMAIL and PHONE_NUMBER must be decrypted explicitly
- * before returning the data to the caller.
- */
-private void decryptUserSensitiveFields(Map<String, Object> user) {
-
-    if (user == null || user.isEmpty()) {
-        return;
-    }
-
-    // Decrypt EMAIL if present.
-    Object encryptedEmail = user.get("email");
-
-    if (encryptedEmail != null) {
-        user.put(
-                "email",
-                databaseEncryptionUtil.decrypt(
-                        encryptedEmail.toString()
-                )
-        );
-    }
-
-    // Decrypt PHONE_NUMBER if present.
-    Object encryptedPhone = user.get("phone_number");
-
-    if (encryptedPhone != null) {
-        user.put(
-                "phone_number",
-                databaseEncryptionUtil.decrypt(
-                        encryptedPhone.toString()
-                )
-        );
-    }
-}
+fincore_user_service-c8212707-2597062.jar
+$ jf scan target/*.jar --watches=CB-OPS --fail=true
+05:46:26 [Info] JFrog Xray Indexer 3.150.38 is not cached locally. Downloading it now...
+2026/12/16 05:46:29 maxprocs: Leaving GOMAXPROCS=32: CPU quota undefined
+05:46:29 [Info] The downloaded Xray Indexer version is 3.150.38
+05:46:29 [Info] [Thread 2] Indexing file: target/fincore_user_service-c8212707-2597062.jar
+05:46:47 [Info] 2026/12/16 05:46:29 maxprocs: Leaving GOMAXPROCS=32: CPU quota undefined
+2026-12-16T05:46:39.315Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding org.slf4j:slf4j-api to :logback-classic: dependency again as already in list
+2026-12-16T05:46:39.316Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ch.qos.logback:logback-core to :logback-classic: dependency again as already in list
+2026-12-16T05:46:39.374Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ch.qos.logback:logback-core to :log4j-to-slf4j:2.25.4 dependency again as already in list
+2026-12-16T05:46:40.083Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ${project.groupId}:netty-transport to :netty-codec-http: dependency again as already in list
+2026-12-16T05:46:40.116Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ${project.groupId}:netty-transport to :netty-codec-compression: dependency again as already in list
+2026-12-16T05:46:40.155Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ${project.groupId}:netty-transport to :netty-codec-http2: dependency again as already in list
+2026-12-16T05:46:40.171Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding io.netty:netty-codec-native-quic to io.netty:netty-codec-http3:4.2.18.Final dependency again as already in list
+2026-12-16T05:46:40.172Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding io.netty:netty-codec-native-quic to io.netty:netty-codec-http3:4.2.18.Final dependency again as already in list
+2026-12-16T05:46:40.172Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding io.netty:netty-codec-native-quic to io.netty:netty-codec-http3:4.2.18.Final dependency again as already in list
+2026-12-16T05:46:40.172Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding io.netty:netty-codec-native-quic to io.netty:netty-codec-http3:4.2.18.Final dependency again as already in list
+2026-12-16T05:46:40.172Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding io.netty:netty-codec-native-quic to io.netty:netty-codec-http3:4.2.18.Final dependency again as already in list
+2026-12-16T05:46:41.500Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding io.netty:netty-transport to :netty-transport-native-epoll: dependency again as already in list
+2026-12-16T05:46:41.533Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ${project.groupId}:netty-transport to :netty-handler-proxy: dependency again as already in list
+2026-12-16T05:46:41.540Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ${project.groupId}:netty-transport to :netty-codec-socks: dependency again as already in list
+2026-12-16T05:46:45.384Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding org.jctools:jctools-core to org.jctools:jctools-core-jdk11:4.0.7 dependency again as already in list
+2026-12-16T05:46:45.402Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ${project.groupId}:netty-transport to :netty-handler: dependency again as already in list
+2026-12-16T05:46:45.468Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ${project.groupId}:netty-transport to :netty-codec-base: dependency again as already in list
+2026-12-16T05:46:45.501Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ${project.groupId}:netty-transport to :netty-resolver-dns: dependency again as already in list
+2026-12-16T05:46:45.510Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ${project.groupId}:netty-transport to :netty-codec-dns: dependency again as already in list
+2026-12-16T05:46:47.341Z [jfxia] [WARN ] [] [maven_extractor:103           ] [UnnamedContext                  ] skipping adding ch.qos.logback:logback-core to commons-logging:commons-logging:1.3.6 dependency again as already in list
+05:46:47 [Info] Waiting for scan to complete on JFrog Xray...
+Security Violations
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE             | SEVERITY   | DIRECT                    | DIRECT       | AFFECTED                  | AFFECTED     | FIXED           | TYPE  |
+|                 |            | PACKAGE                   | PACKAGE      | COMPONENT                 | COMPONENT    | VERSIONS        |       |
+|                 |            |                           | VERSION      | NAME                      | VERSION      |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-150713 | 💀Critical | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.6.0-2]       | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147429 | 💀Critical | io.netty:netty-handler    | 4.2.18.Final | io.netty:netty-handler    | 4.2.18.Final | [4.1.140.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.20.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59414  | 💀Critical | org.springframework.boot: | 4.1.0        | org.springframework.boot: | 4.1.0        | [4.0.10]        | Maven |
+|                 |            | spring-boot-security      |              | spring-boot-security      |              | [4.1.3]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-110879 | 💀Critical | com.fasterxml.jackson.cor | 2.22.3       | com.fasterxml.jackson.cor | 2.22.3       | [2.18.12]       | Maven |
+|                 |            | e:jackson-databind        |              | e:jackson-databind        |              | [2.21.8]        |       |
+|                 |            |                           |              |                           |              | [2.22.4]        |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-110879 | 💀Critical | tools.jackson.core:jackso | 3.2.3        | tools.jackson.core:jackso | 3.2.3        | [3.1.8]         | Maven |
+|                 |            | n-databind                |              | n-databind                |              | [3.2.4]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-150714 | 🔥High     | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.6.0-2]       | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147423 | 🔥High     | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.142.Final] | Maven |
+|                 |            | 2                         |              | 2                         |              | [4.2.22.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147431 | 🔥High     | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.142.Final] | Maven |
+|                 |            | 2                         |              | 2                         |              | [4.2.22.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147430 | 🔥High     | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.2.22.Final]  | Maven |
+|                 |            | 3                         |              | 3                         |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147424 | 🔥High     | io.netty:netty-buffer     | 4.2.18.Final | io.netty:netty-buffer     | 4.2.18.Final | [4.1.140.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.20.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147420 | 🔥High     | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.142.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.22.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147403 | 🔥High     | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.2.22.Final]  | Maven |
+|                 |            | 3                         |              | 3                         |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147407 | 🔥High     | io.netty:netty-handler    | 4.2.18.Final | io.netty:netty-handler    | 4.2.18.Final | [4.1.142.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.22.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147419 | 🔥High     | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.140.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.20.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147409 | 🔥High     | io.netty:netty-buffer     | 4.2.18.Final | io.netty:netty-buffer     | 4.2.18.Final | [4.1.142.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.22.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-133442 | 🔥High     | org.hibernate.orm:hiberna | 7.4.1.Final  | org.hibernate.orm:hiberna | 7.4.1.Final  | [7.2.26.Final]  | Maven |
+|                 |            | te-core                   |              | te-core                   |              | [7.4.17.Final]  |       |
+|                 |            |                           |              |                           |              | [8.0.0.CR2]     |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142443 | 🔥High     | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.139.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.19.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142441 | 🔥High     | io.netty:netty-handler    | 4.2.18.Final | io.netty:netty-handler    | 4.2.18.Final | [4.1.139.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.19.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142444 | 🔥High     | io.netty:netty-codec-base | 4.2.18.Final | io.netty:netty-codec-base | 4.2.18.Final | [4.2.19.Final]  | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142450 | 🔥High     | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.139.Final] | Maven |
+|                 |            | 2                         |              | 2                         |              | [4.2.19.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142440 | 🔥High     | io.netty:netty-codec-dns  | 4.2.18.Final | io.netty:netty-codec-dns  | 4.2.18.Final | [4.1.139.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.19.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🔥High     | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-29]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59333  | 🔥High     | org.springframework.secur | 7.1.0        | org.springframework.secur | 7.1.0        | [7.1.3]         | Maven |
+|                 |            | ity:spring-security-core  |              | ity:spring-security-core  |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59374  | 🔥High     | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-beans                   |              | g-beans                   |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🔥High     | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-27]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🔥High     | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-27]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🔥High     | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-25]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🔥High     | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-25]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142548 | 🎃Medium   | com.fasterxml.jackson.cor | 2.22.3       | com.fasterxml.jackson.cor | 2.22.3       | [2.18.13]       | Maven |
+|                 |            | e:jackson-databind        |              | e:jackson-databind        |              | [2.21.9]        |       |
+|                 |            |                           |              |                           |              | [2.23.1]        |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142546 | 🎃Medium   | com.fasterxml.jackson.cor | 2.22.3       | com.fasterxml.jackson.cor | 2.22.3       | [2.21.10]       | Maven |
+|                 |            | e:jackson-databind        |              | e:jackson-databind        |              | [2.23.1]        |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142546 | 🎃Medium   | tools.jackson.core:jackso | 3.2.3        | tools.jackson.core:jackso | 3.2.3        | [3.1.10]        | Maven |
+|                 |            | n-databind                |              | n-databind                |              | [3.3.1]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-150521 | 🎃Medium   | com.fasterxml.jackson.cor | 2.22.3       | com.fasterxml.jackson.cor | 2.22.3       | [2.18.13]       | Maven |
+|                 |            | e:jackson-databind        |              | e:jackson-databind        |              | [2.21.10]       |       |
+|                 |            |                           |              |                           |              | [2.23.1]        |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-150521 | 🎃Medium   | tools.jackson.core:jackso | 3.2.3        | tools.jackson.core:jackso | 3.2.3        | [3.1.10]        | Maven |
+|                 |            | n-databind                |              | n-databind                |              | [3.3.1]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142547 | 🎃Medium   | com.fasterxml.jackson.cor | 2.22.3       | com.fasterxml.jackson.cor | 2.22.3       | [2.21.10]       | Maven |
+|                 |            | e:jackson-core            |              | e:jackson-core            |              | [2.23.1]        |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142547 | 🎃Medium   | tools.jackson.core:jackso | 3.2.3        | tools.jackson.core:jackso | 3.2.3        | [3.1.10]        | Maven |
+|                 |            | n-core                    |              | n-core                    |              | [3.3.1]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-150716 | 🎃Medium   | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.6.0-2]       | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-150715 | 🎃Medium   | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.6.0-2]       | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147405 | 🎃Medium   | io.netty:netty-handler    | 4.2.18.Final | io.netty:netty-handler    | 4.2.18.Final | [4.1.142.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.22.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147422 | 🎃Medium   | io.netty:netty-codec-clas | 4.2.18.Final | io.netty:netty-codec-clas | 4.2.18.Final | [4.2.20.Final]  | Maven |
+|                 |            | ses-quic                  |              | ses-quic                  |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147412 | 🎃Medium   | io.netty:netty-codec-clas | 4.2.18.Final | io.netty:netty-codec-clas | 4.2.18.Final | [4.2.22.Final]  | Maven |
+|                 |            | ses-quic                  |              | ses-quic                  |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147415 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.2.20.Final]  | Maven |
+|                 |            | 3                         |              | 3                         |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147416 | 🎃Medium   | io.netty:netty-buffer     | 4.2.18.Final | io.netty:netty-buffer     | 4.2.18.Final | [4.1.140.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.20.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147413 | 🎃Medium   | io.netty:netty-buffer     | 4.2.18.Final | io.netty:netty-buffer     | 4.2.18.Final | [4.1.140.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.20.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147426 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.142.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.22.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147418 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.140.Final] | Maven |
+|                 |            | 2                         |              | 2                         |              | [4.2.20.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147417 | 🎃Medium   | io.netty:netty-resolver-d | 4.2.18.Final | io.netty:netty-resolver-d | 4.2.18.Final | [4.1.140.Final] | Maven |
+|                 |            | ns                        |              | ns                        |              | [4.2.20.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147408 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.2.22.Final]  | Maven |
+|                 |            | 3                         |              | 3                         |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147427 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.142.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.22.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147414 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.2.22.Final]  | Maven |
+|                 |            | 3                         |              | 3                         |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142442 | 🎃Medium   | io.netty:netty-codec-sock | 4.2.18.Final | io.netty:netty-codec-sock | 4.2.18.Final | [4.1.139.Final] | Maven |
+|                 |            | s                         |              | s                         |              | [4.2.19.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142449 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.139.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.19.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142446 | 🎃Medium   | io.netty:netty-handler    | 4.2.18.Final | io.netty:netty-handler    | 4.2.18.Final | [4.1.139.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.19.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142452 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.139.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.19.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142451 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.1.139.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.19.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-142453 | 🎃Medium   | io.netty:netty-codec-http | 4.2.18.Final | io.netty:netty-codec-http | 4.2.18.Final | [4.2.19.Final]  | Maven |
+|                 |            | 3                         |              | 3                         |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🎃Medium   | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.6.0-1]       | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🎃Medium   | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-29]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59431  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-expression              |              | g-expression              |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59430  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-expression              |              | g-expression              |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59432  | 🎃Medium   | org.springframework.kafka | 4.1.0        | org.springframework.kafka | 4.1.0        | [4.0.9]         | Maven |
+|                 |            | :spring-kafka             |              | :spring-kafka             |              | [4.1.3]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59419  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-webflux                 |              | g-webflux                 |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59419  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-web                     |              | g-web                     |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59391  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-messaging               |              | g-messaging               |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59406  | 🎃Medium   | org.springframework.kafka | 4.1.0        | org.springframework.kafka | 4.1.0        | [4.0.9]         | Maven |
+|                 |            | :spring-kafka             |              | :spring-kafka             |              | [4.1.3]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59398  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-web                     |              | g-web                     |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59398  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-webflux                 |              | g-webflux                 |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59399  | 🎃Medium   | org.springframework.kafka | 4.1.0        | org.springframework.kafka | 4.1.0        | [4.0.9]         | Maven |
+|                 |            | :spring-kafka             |              | :spring-kafka             |              | [4.1.3]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59368  | 🎃Medium   | org.springframework.ldap: | 4.1.0        | org.springframework.ldap: | 4.1.0        | [4.0.7]         | Maven |
+|                 |            | spring-ldap-core          |              | spring-ldap-core          |              | [4.1.3]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59389  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-web                     |              | g-web                     |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59393  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-webflux                 |              | g-webflux                 |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59394  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-webflux                 |              | g-webflux                 |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59394  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-webmvc                  |              | g-webmvc                  |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59390  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-webflux                 |              | g-webflux                 |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59373  | 🎃Medium   | org.springframework.boot: | 4.1.0        | org.springframework.boot: | 4.1.0        | [4.0.10]        | Maven |
+|                 |            | spring-boot-data-redis    |              | spring-boot-data-redis    |              | [4.1.3]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59273  | 🎃Medium   | org.springframework.secur | 7.1.0        | org.springframework.secur | 7.1.0        | [7.0.9]         | Maven |
+|                 |            | ity:spring-security-web   |              | ity:spring-security-web   |              | [7.1.3]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59418  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-core                    |              | g-core                    |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59392  | 🎃Medium   | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-messaging               |              | g-messaging               |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🎃Medium   | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-27]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🎃Medium   | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-26]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59171  | 🎃Medium   | org.json:json             | 20250107     | org.json:json             | 20250107     | [20260719]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🎃Medium   | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-25]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 🎃Medium   | com.github.luben:zstd-jni | 1.5.7-14     | com.github.luben:zstd-jni | 1.5.7-14     | [1.5.7-17]      | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-49844  | 🎃Medium   | org.apache.logging.log4j: | 2.25.4       | org.apache.logging.log4j: | 2.25.4       | [2.25.5]        | Maven |
+|                 |            | log4j-api                 |              | log4j-api                 |              | [2.26.1]        |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-147404 | 👻Low      | io.netty:netty-handler    | 4.2.18.Final | io.netty:netty-handler    | 4.2.18.Final | [4.1.142.Final] | Maven |
+|                 |            |                           |              |                           |              | [4.2.22.Final]  |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59429  | 👻Low      | org.springframework:sprin | 7.0.9        | org.springframework:sprin | 7.0.9        | [7.0.11]        | Maven |
+|                 |            | g-web                     |              | g-web                     |              |                 |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59401  | 👻Low      | org.springframework.kafka | 4.1.0        | org.springframework.kafka | 4.1.0        | [4.0.9]         | Maven |
+|                 |            | :spring-kafka             |              | :spring-kafka             |              | [4.1.3]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-59329  | 👻Low      | org.springframework.secur | 7.1.0        | org.springframework.secur | 7.1.0        | [7.0.9]         | Maven |
+|                 |            | ity:spring-security-core  |              | ity:spring-security-core  |              | [7.1.3]         |       |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+|                 | 👻Low      | at.yawk.lz4:lz4-java      | 1.11.4       | at.yawk.lz4:lz4-java      | 1.11.4       | [1.12.1]        | Maven |
++-----------------+------------+---------------------------+--------------+---------------------------+--------------+-----------------+-------+
+| CVE-2026-110729 | 👻Low      | tools.jackson.core:jackso | 3.2.3        | tools.jackson.core:jackso | 3.2.3        | [3.2.4]         | Maven |
+|                 |            | n-core                    |              | n-core                    |              |                 |      
