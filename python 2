@@ -1,11 +1,65 @@
+        String actionFlag = (String) request.get("actionFlag");
+        int requestId = FortifySanitizerUtil.sanitizeInt(request.get("requestId"), "requestId");
+        String cleanUserId = FortifySanitizerUtil.sanitizeSegment(userId, "userId");
+        String remarks = (String) request.getOrDefault("remarks", "No Remarks: Rejected by approver");
+
+        // RoleRequest roleRequest =
+        // roleRequestRepository.findRoleRequestByRequestId(requestId);
+        RoleRequest roleRequest = roleRequestRepository.findByRequestIdAndRequestorUserIdNot(requestId, cleanUserId)
+                .orElseThrow(() -> new SecurityException(
+                        "Role request not found or self-approval is not allowed:" + requestId));
+        roleRequest.setApproverUserId(cleanUserId);
+
+
+
         int requestId = FortifySanitizerUtil.sanitizeInt(request.get("requestId"), "requestId");
         String cleanUserId = FortifySanitizerUtil.sanitizeSegment(userId, "userId");
         String remarks = request.get("reason") != null ? (String) request.get("reason") : "No Remarks";
-        UserRequest userRequest = userRequestRepository.findByRequestIdAndRequestorUserId(requestId, cleanUserId)
-                .orElseThrow(() -> new SecurityException("Request not found or not owned by user:" + requestId));
 
-        if (!userRequest.getRequestorUserId().equals(cleanUserId)) {
-            log.warn("SECURITY VIOLATION: User {} attempted to cancel request {} owned by {}", cleanUserId, requestId,
-                    userRequest.getRequestorUserId());
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        RoleRequest roleRequest = roleRequestRepository.findByRequestIdAndRequestorUserId(requestId, cleanUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Request not found with ID: " + requestId));
+        if (roleRequest == null) {
+            throw new ResourceNotFoundException("Request not found with ID: " + requestId);
         }
+
+        if (!roleRequest.getRequestorUserId().equals(cleanUserId)) {
+            throw new AccessDeniedException("You are not authorized to cancel this request.");
+        }
+
+
+
+          private void validateBusinessRules(boolean isCreate, String actorUserId, Integer roleId,
+            String roleName, String roleAccess) {
+        if (actorUserId == null || actorUserId.isBlank()) {
+            throw new SecurityException("Authenticated user ID is required.");
+        }
+        FortifySanitizerUtil.sanitizeSegment(actorUserId.trim(), "userId");
+        Integer cleanRoleId = roleId != null ? FortifySanitizerUtil.sanitizeInt(roleId, "roleId") : null;
+        if (cleanRoleId != null && cleanRoleId <= 0) {
+            throw new IllegalArgumentException("Role ID must be a positive number.");
+        }
+
+        if (isCreate) {
+            if (cleanRoleId != null) {
+                Role existingRole = roleRepository.findRoleByRoleId(cleanRoleId);
+                if (existingRole != null) {
+                    throw new IllegalArgumentException("Role ID " + cleanRoleId + " already exists.");
+                }
+            }
+
+
+
+
+            
+        } else {
+            if (cleanRoleId == null) {
+                throw new IllegalArgumentException("Role ID is required for modification.");
+            }
+            // Modification Validation
+            if (roleRequestRepository.countPendingRoleRequests(cleanRoleId) > 0) {
+                throw new IllegalArgumentException("A pending request already exists for Role ID " + cleanRoleId);
+            }
+        }
+
+        
+        
