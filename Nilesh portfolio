@@ -1,1 +1,1371 @@
+package com.tcs.userservice.service;
+
+import com.tcs.userservice.model.Permissions;
+import com.tcs.userservice.repository.PermissionsRepository;
+import com.tcs.userservice.repository.RolePermissionsRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.tcs.userservice.utility.FortifySanitizerUtil;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * PermissionCacheService :- RBAC CPU ENTRY
+ * <p>
+ * While starting the user service, this Permission Cache Service fetches all
+ * available permissions for all the roles
+ * available in DB and map the permissions with roles, urls, contexts
+ * [MAPPED_REQUEST_TYPES] and store those in REDIS.
+ * Then every api pases through common-utilities
+ *
+ * @author Shubhankar [v1018405]
+ * @version 1.0
+ * @since 2025-12-11
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class PermissionCacheService {
+
+    private final PermissionsRepository permissionRepository;
+    private final StringRedisTemplate redisTemplate;
+    private final RolePermissionsRepository rolePermissionsRepository;
+
+    /**
+     * Refreshes the Redis cache for a specific Role ID.
+     * Call this on Startup and whenever a Role is updated.
+     */
+    @Transactional(readOnly = true)
+    public void refreshRolePermissions(Long roleId) {
+        if (roleId == null || roleId <= 0) {
+            log.warn("Ignored invalid roleID for cache refresh:{}", roleId);
+            return;
+        }
+        long cleanRoleId = FortifySanitizerUtil.sanitizeLong(roleId, "roleId");
+        List<Permissions> perms = permissionRepository.findAllByRoleId(cleanRoleId);
+        String redisKey = "RBAC::PERMISSIONS::" + cleanRoleId;
+
+        // 1. Delete main permissions key
+        redisTemplate.delete(redisKey);
+
+        // 2. Find and delete all stale OPS keys for this role
+        Set<String> staleOpsKeys = redisTemplate.keys("RBAC::OPS::" + cleanRoleId + "::*");
+        if (staleOpsKeys != null && !staleOpsKeys.isEmpty()) {
+            redisTemplate.delete(staleOpsKeys);
+            log.debug("Deleted {} stale OPS keys for Role {}", staleOpsKeys.size(), cleanRoleId);
+        }
+
+        Set<String> redisValues = new HashSet<>();
+
+        // =================================================================
+        // 1. GLOBAL / DEFAULT PERMISSIONS
+        // These are granted to ALL logged-in users, regardless of DB rows.
+        // =================================================================
+        // Notification Service (Stream + History + Unread Count)
+        redisValues.add("GET:/api/notifications/**|*");
+        redisValues.add("POST:/api/notifications/**|*"); // For "Mark as Read"
+
+        // Dashboard Common Widgets
+        redisValues.add("GET:/api/dashboard/**|*");
+        // Help Common Widgets
+        redisValues.add("POST:/api/help/**|*");
+        redisValues.add("GET:/api/help/**|*");
+
+        // Downloads screen
+        redisValues.add("POST:/api/my-downloads/**|*");
+        redisValues.add("GET:/api/my-downloads/**|*");
+
+        // force-permissions sync api
+        redisValues.add("POST:/api/role/force-sync-rbac|*");
+
+        for (Permissions p : perms) {
+            String apiPattern = p.getApiResourcePattern(); // e.g. "/api/user/**" or "/api/cgl*"
+            String actionRaw = p.getMenuAction();
+            String action = (actionRaw != null) ? actionRaw.toLowerCase() : "";
+            String context = p.getMappedRequestType(); // e.g. "CGL_CODE" or "USER_MANAGEMENT"
+
+            String contextSuffix = (context == null || context.trim().isEmpty()) ? "*" : context;
+
+            // ==========================================================================================
+            // LOGIC BLOCK A: MAKER-CHECKER & GENERIC REQUESTS (CommonRequestService)
+            // ==========================================================================================
+            if (!contextSuffix.equals("*")) {
+
+                // DRY RUN: Role 51 (CGL Maker). Action="create|modify". Context="CGL_CODE".
+                // Controller: RequestController. Endpoint: POST /create-request, POST
+                // /update-request.
+                // VERDICT: GRANTED.
+                if (containsAny(action, "create", "modify", "delete", "cancel")) {
+                    redisValues.add("POST:/api/create-request|" + contextSuffix);
+                    redisValues.add("POST:/api/update-request|" + contextSuffix);
+                    redisValues.add("PATCH:/api/update-request|" + contextSuffix);
+                    redisValues.add("POST:/api/cancel-request|" + contextSuffix);
+                    redisValues.add("PATCH:/api/cancel-request|" + contextSuffix);
+                    // Endpoint: /my-requests (MyRequestFilterDto)
+                    redisValues.add("POST:/api/my-requests|" + contextSuffix);
+                }
+
+                // DRY RUN: Role 52 (CGL Blocker). Action="block". Context="CGL_CODE".
+                // Controller: RequestController. Endpoint: POST /create-request (Blocking is a
+                // request).
+                // VERDICT: GRANTED.
+                if (containsAny(action, "block", "unblock")) {
+                    redisValues.add("POST:/api/create-request|" + contextSuffix);
+                    redisValues.add("POST:/api/update-request|" + contextSuffix);
+                    redisValues.add("PATCH:/api/update-request|" + contextSuffix);
+                    redisValues.add("POST:/api/my-requests|" + contextSuffix);
+                }
+
+                // DRY RUN: Role 55 (CGL Checker). Action="approve". Context="CGL_CODE".
+                // Controller: RequestController. Endpoint: PATCH /update-request
+                // (ProcessRequestDto).
+                // VERDICT: GRANTED.
+                if (containsAny(action, "approve", "reject")) {
+                    redisValues.add("PATCH:/api/update-request|" + contextSuffix);
+                    redisValues.add("POST:/api/pending-requests|" + contextSuffix);
+                }
+
+                // store different actions for specific context to differentiate
+                String opsKey = "RBAC::OPS::" + cleanRoleId + "::" + contextSuffix;
+                Set<String> allowedOps = new HashSet<>();
+
+                // Map DB Action Strings -> Enum ChangeTypes
+                if (action.contains("create"))
+                    allowedOps.add("ADD");
+                if (action.contains("modify"))
+                    allowedOps.add("UPDATE");
+                if (action.contains("delete"))
+                    allowedOps.add("DELETE");
+
+                // GRANULAR PERMISSIONS
+                if (action.contains("block"))
+                    allowedOps.add("BLOCK");
+                if (action.contains("unblock"))
+                    allowedOps.add("UNBLOCK");
+
+                if (!allowedOps.isEmpty()) {
+                    // Store allowed operations in Redis
+                    // Example Key: RBAC::OPS::52::CGL_CODE -> ["BLOCK", "UNBLOCK"]
+                    redisTemplate.opsForSet().add(opsKey, allowedOps.toArray(new String[0]));
+                    log.info("Cached OPS for Role {} Context {}: {}", cleanRoleId, contextSuffix, allowedOps);
+                }
+            }
+
+            // ==========================================================================================
+            // LOGIC BLOCK B: RESOURCE ENDPOINTS (User, Role, Reports, Masters,
+            // Notifications)
+            // ==========================================================================================
+            if (apiPattern != null && !apiPattern.isEmpty()) {
+
+                // Handle comma-separated patterns (e.g., Circle needs /circle-codes AND
+                // /zone-codes)
+                String[] patterns = apiPattern.split(",");
+
+                for (String effectiveUrl : patterns) {
+                    effectiveUrl = effectiveUrl.trim();
+
+                    // --- READ ACCESS ---
+                    // DRY RUN: Role 51 (Maker). Needs to see CGL list to edit.
+                    // Controller: CommonMasterController. Endpoint: GET /cgls.
+                    // VERDICT: GRANTED (Implicitly via 'create'/'modify' check).
+                    //
+                    // DRY RUN: Dashboard (All Users). Action="view". Pattern="/no:tifications/**".
+                    // Controller: NotificationController. Endpoint: GET /notifications.
+                    // VERDICT: GRANTED.
+                    if (containsAny(action, "view", "read", "create", "modify", "block", "unblock")) {
+                        // Grant access with Specific Context (if header sent)
+                        redisValues.add("GET:" + effectiveUrl + "|" + contextSuffix);
+                        // DRY RUN: Transactions/Balance. These use POST to search/view.
+                        redisValues.add("POST:" + effectiveUrl + "|" + contextSuffix);
+
+                        // Grant access with Wildcard Context (if header NOT sent - Standard behavior)
+                        redisValues.add("GET:" + effectiveUrl + "|*");
+                        redisValues.add("POST:" + effectiveUrl + "|*");
+                    }
+
+                    // --- WRITE ACCESS (Create) ---
+                    // DRY RUN: User Mgmt (ID 12). Action="create".
+                    // Pattern="/user/**|USER-MANAGEMENT OR /user/**|* work both cases".
+                    // Controller: UserRequestController. Endpoint: POST /user/create-request.
+                    // VERDICT: GRANTED.
+                    String writeContext = "*"; // Standard APIs rarely send context headers
+
+                    if (action.contains("create")) {
+                        redisValues.add("POST:" + effectiveUrl + "|" + contextSuffix);
+                        redisValues.add("POST:" + effectiveUrl + "|" + writeContext);
+                    }
+
+                    // --- WRITE ACCESS (Modify/Approve) ---
+                    // DRY RUN: Role Mgmt (ID 22). Action="modify". Pattern="/role/**".
+                    // Controller: RoleRequestController. Endpoint: PATCH /save-permission-order.
+                    // VERDICT: GRANTED.
+                    if (action.contains("modify") || action.contains("approve")) {
+                        redisValues.add("PUT:" + effectiveUrl + "|" + contextSuffix);
+                        redisValues.add("PUT:" + effectiveUrl + "|" + writeContext);
+
+                        redisValues.add("PATCH:" + effectiveUrl + "|" + contextSuffix);
+                        redisValues.add("PATCH:" + effectiveUrl + "|" + writeContext);
+
+                        // Some update APIs use POST (e.g. /user/accept-request)
+                        redisValues.add("POST:" + effectiveUrl + "|" + contextSuffix);
+                        redisValues.add("POST:" + effectiveUrl + "|" + writeContext);
+                    }
+
+                    // --- WRITE ACCESS (Delete/Cancel) ---
+                    // DRY RUN: User Mgmt. Action="cancel". Pattern="/user/**".
+                    // Controller: UserRequestController. Endpoint: POST /user/cancel-request.
+                    // VERDICT: GRANTED.
+                    if (action.contains("delete") || action.contains("cancel")) {
+                        redisValues.add("DELETE:" + effectiveUrl + "|" + contextSuffix);
+                        redisValues.add("DELETE:" + effectiveUrl + "|" + writeContext);
+                        redisValues.add("POST:" + effectiveUrl + "|" + contextSuffix);
+                        redisValues.add("POST:" + effectiveUrl + "|" + writeContext);
+                    }
+
+                    // --- WRITE ACCESS (Download/Upload) ---
+                    // DRY RUN: Reports (ID 26). Action="download". Pattern="/reports/**".
+                    // Controller: ReportController. Endpoint: POST /reports/download.
+                    // VERDICT: GRANTED.
+                    // DRY RUN: Journal Upload (ID 36). Action="Bulk Upload".
+                    // Pattern="/journal-bulk-upload/**".
+                    // VERDICT: GRANTED.
+                    if (action.contains("download") || action.contains("upload")) {
+                        redisValues.add("GET:" + effectiveUrl + "|" + contextSuffix);
+                        redisValues.add("POST:" + effectiveUrl + "|" + contextSuffix);
+                        redisValues.add("POST:" + effectiveUrl + "|" + writeContext);
+
+                        redisValues.add("GET:" + effectiveUrl + "|" + writeContext);
+                        redisValues.add("POST:" + effectiveUrl + "|" + writeContext);
+                        redisValues.add("POST:" + effectiveUrl + "|" + writeContext);
+                    }
+                }
+            }
+        }
+
+        if (!redisValues.isEmpty()) {
+            redisTemplate.opsForSet().add(redisKey, redisValues.toArray(new String[0]));
+        }
+        log.info("Cached {} permissions for Role {}", redisValues.size(), cleanRoleId);
+    }
+
+    /**
+     * Called when a PERMISSION definition changes (e.g. URL update).
+     * Finds all roles using this permission and refreshes them.
+     */
+
+    @Transactional(readOnly = true)
+    public void refreshRolesByPermissionId(Long permissionId) {
+        if (permissionId == null || permissionId <= 0) {
+            log.warn("Igonre invalid permissionId for cache refresh:{}", permissionId);
+            return;
+        }
+        long cleanPermissionId = FortifySanitizerUtil.sanitizeLong(permissionId, "permissionId");
+        // Query DB: Find all Role IDs associated with this Permission ID
+        // You'll need to add this query to your Repository
+        List<Long> affectedRoleIds = rolePermissionsRepository.findRoleIdsByPermissionId(cleanPermissionId);
+
+        log.info("Permission {} changed. Refreshing {} affected roles.", cleanPermissionId, affectedRoleIds.size());
+
+        for (Long roleId : affectedRoleIds) {
+            refreshRolePermissions(roleId);
+        }
+    }
+
+    private boolean containsAny(String input, String... keywords) {
+        if (input == null)
+            return false;
+        for (String keyword : keywords) {
+            if (input.contains(keyword))
+                return true;
+        }
+        return false;
+    }
+}
+
+
+package com.tcs.userservice.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tcs.userservice.ResponseVO;
+import com.tcs.userservice.dto.*;
+import com.tcs.userservice.exception.ResourceNotFoundException;
+import com.tcs.userservice.model.User;
+import com.tcs.userservice.model.UserRequest;
+import com.tcs.userservice.model.UserRole;
+import com.tcs.userservice.repository.RoleRepository;
+import com.tcs.userservice.repository.UserRepository;
+import com.tcs.userservice.repository.UserRequestRepository;
+import com.tcs.userservice.repository.UserRoleRepository;
+import com.tcs.userservice.utility.ClobUtil;
+import com.tcs.userservice.utility.Constant;
+import com.tcs.userservice.utility.FortifySanitizerUtil;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.sql.Timestamp;
+import java.text.SimpleDateFormat;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class UserRequestServiceImpl implements UserRequestService {
+
+    private static final String EVENT_SOURCE = "USER_SERVICE";
+    private static final String REQUEST_TYPE_KEY = "USER_MANAGEMENT";
+    private static final int RESTRICTED_F1_ROLE_ID = 11;
+    private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS");
+    private final UserRequestRepository userRequestRepository;
+    private final AdAuthenticationService adAuthenticationService;
+    private final UserRepository userRepository;
+    private final UserRoleRepository userRoleRepository;
+    private final ObjectMapper objectMapper;
+    private final NotificationWriterService notificationWriterService;
+    private final PermissionConfigService permissionConfigService;
+
+    private final RoleRepository roleRepository;
+
+    @Override
+    @Transactional
+    public ResponseEntity<ResponseVO>> createNewRequest(UserRequestCreateDto dto, String userId) {
+        String targetUserId = dto.getTargetUserId();
+        String requestType = dto.getRequestType();
+        UserPayloadDto payload = dto.getRequestPayload();
+
+        // 1. Mandatory & Format Validations
+        if (targetUserId == null || targetUserId.trim().isEmpty()) {
+            throw new IllegalArgumentException("User Id is mandatory");
+        }
+
+        if (isInvalidUserId(targetUserId)) {
+            throw new IllegalArgumentException("Invalid User Id format.");
+        }
+        //
+        // // 2. AD Server Checks
+        // if (adAuthenticationService.checkIfUserAbsent(targetUserId)) {
+        // throw new IllegalStateException("User ID does not exist in AD Server!"); //
+        // Map to 409 or 400
+        // }
+
+        // 3. Conflict & State Checks
+        if (userId == null || userId.isBlank()) {
+            throw new SecurityException("Authenticated user id is required.");
+        }
+
+        if (targetUserId == null || targetUserId.isBlank()) {
+            throw new IllegalArgumentException("Target user id is required.");
+        }
+        String cleanActorUserId = FortifySanitizerUtil.sanitizeSegment(userId.trim(), "userId");
+        String cleanTargetUserId = FortifySanitizerUtil.sanitizeSegment(targetUserId.trim(), "targetUserId");
+
+        if (userRequestRepository.countUserPendingRequests(cleanTargetUserId) > 0) {
+            throw new IllegalStateException("A pending request already exists for this User ID.");
+        }
+
+        User existingUser = userRepository.findUserByUserId(cleanTargetUserId);
+
+        // Case: Create but User already exists
+        if (Constant.CREATE.equalsIgnoreCase(requestType) && existingUser != null) {
+            throw new IllegalStateException("User already exists in the system.");
+        }
+
+        // Case: Action on non-existent user (Modify/Lock/Delete/etc)
+        if (!Constant.CREATE.equalsIgnoreCase(requestType) && existingUser == null) {
+            throw new ResourceNotFoundException("User does not exist.");
+        }
+
+        // Case: Delete validation from old code
+        if (Constant.DELETE.equalsIgnoreCase(requestType) && existingUser != null
+                && "Y".equalsIgnoreCase(String.valueOf(existingUser.getIsDeleted()))) {
+            throw new IllegalStateException("User is already deleted.");
+        }
+
+        // // 4. AD Email Match Check
+        // if (adAuthenticationService.checkIfUserEmailInvalid(targetUserId,
+        // payload.getEmail())) {
+        // throw new IllegalStateException("User ID and Email combination mismatch with
+        // AD Server!");
+        // }
+
+        // 5. Role Validation
+        int roleId = payload.getRoleId();
+        if (!roleRepository.existsById(roleId)) {
+            throw new ResourceNotFoundException("Role does not exist in the database.");
+        }
+
+        // 6. Advanced Business Logic (F1/BOG Constraints)
+        validateF1BogConstraints(requestType, payload, existingUser);
+
+        // 7. Entity Creation & Persistence
+        UserRequest request = new UserRequest();
+        request.setRequestType(requestType);
+        request.setTargetUserId(cleanTargetUserId);
+        request.setRequestorUserId(cleanActorUserId);
+        request.setRequestStatus(Constant.PENDING);
+        request.setRequestDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+        try {
+            request.setRequestPayload(objectMapper.writeValueAsString(payload));
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("Error processing payload");
+        }
+
+        UserRequest saved = userRequestRepository.save(request);
+
+        // 8. Notification Logic
+        String notifMsg = String.format("New User Request (id: %s) for user %s (%s) is pending approval.",
+                saved.getRequestId(),
+                saved.getTargetUserId(), saved.getRequestType());
+
+        NotificationConfigDto config = permissionConfigService.getConfig(REQUEST_TYPE_KEY);
+
+        createNotification(saved.getRequestorUserId(), config.getTargetRoles(), config.getTargetUrl(), notifMsg,
+                String.valueOf(saved.getRequestId()));
+
+        // 9. Success Response
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+                ResponseVO.>builder()
+                        .statusCode(HttpStatus.CREATED)
+                        .message("Request Created Successfully")
+                        .result(Map.of("userRequest", saved))
+                        .build());
+    }
+
+    @Override
+    public ResponseEntity<ResponseVO>> getPendingRequests(Map<String, Object> params,
+            String userId) {
+        List<UserRequestProjection> rawList = userRequestRepository.findUserPendingRequests(userId);
+        return processProjections(rawList, "pendingRequests");
+    }
+
+    private ResponseEntity<ResponseVO>> processProjections(List<UserRequestProjection> rawList,
+            String key) {
+        List> processed = rawList.stream().map(req -> {
+            Map<String, Object> map = new HashMap<>();
+            map.put("requestId", req.getRequestId());
+            map.put("requestType", req.getRequestType());
+            map.put("targetUserId", req.getTargetUserId());
+            map.put("requestStatus", req.getRequestStatus());
+            map.put("requestDate", formatTimestamp(req.getRequestDate()));
+            map.put("requestPayload", ClobUtil.clobToString(req.getRequestPayload()));
+            log.info("approverId id : {}", req.getApprovalDate());
+            map.put("requestorUserId", req.getRequestorUserId());
+            map.put("approverId", req.getApproverUserId());
+            map.put("approvalDate", formatTimestamp(req.getApprovalDate()));
+            map.put("rejectionReason", req.getReasonForRejection());
+            return map;
+        }).toList();
+
+        return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+                .result(Map.of(key, processed)).build());
+    }
+
+    // Format: "yyyy-MM-dd'T'HH:mm:ss.SSS" (No 'Z' or offset)
+    private String formatTimestamp(LocalDateTime ts) {
+
+        return ts == null ? null : ts.format(FORMATTER);
+    }
+
+    @Override
+    @Transactional
+    public ResponseEntity<ResponseVO>> acceptOrRejectUserRequest(UserRequestDto dto,
+            String ipAddress, String userId) {
+        long cleanRequestId = FortifySanitizerUtil.sanitizeLong(dto.getRequestId(), "requestId");
+        String cleanUserId = FortifySanitizerUtil.sanitizeSegment(userId, "userId");
+
+        UserRequest request = userRequestRepository.findByRequestIdAndRequestorUserIdNot(cleanRequestId, cleanUserId)
+                .orElseThrow(
+                        () -> new SecurityException(
+                                "Request not found or self-approval is not allowed:" + cleanRequestId));
+        request.setApproverUserId(cleanUserId);
+        request.setApprovalDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+
+        // set values to dto for logging purpose
+        dto.setRequesterUserId(request.getRequestorUserId());
+        dto.setRequestType(request.getRequestType());
+
+        Map<String, Object> result = new HashMap<>();
+        String action = dto.getActionFlag();
+
+        boolean isApproved = Constant.ACCEPT.equalsIgnoreCase(action) || Constant.APPROVE.equalsIgnoreCase(action);
+
+        if (isApproved) {
+            try {
+                String jsonPayload = ClobUtil.clobToString(request.getRequestPayload());
+                Map<String, Object> payloadMap = objectMapper.readValue(jsonPayload, new TypeReference<>() {
+                });
+
+                // // check in ad only for accept case, if not present in ad then reject the
+                // request.
+                // if (adAuthenticationService.checkIfUserAbsent(userId)) {
+                // throw new IllegalArgumentException("User ID does not exist in AD Server!");
+                // }
+                //
+                // if
+                // (adAuthenticationService.checkIfUserEmailInvalid(request.getTargetUserId(),
+                // (String) payloadMap.get("email"))) {
+                // throw new IllegalArgumentException("User ID and Email combination does not
+                // match with the AD Server data!");
+                // }
+
+                handleAccept(request, payloadMap, result, dto, ipAddress);
+            } catch (JsonProcessingException e) {
+                throw new IllegalArgumentException("Error while processing request payload data.");
+            }
+        } else {
+            request.setRequestStatus(Constant.REJECTED);
+            request.setReasonForRejection(dto.getRemarks() != null ? dto.getRemarks() : "NO REMARKS");
+            request.setExecutionDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+            request.setExecutionDetails("SUCCESS");
+            userRequestRepository.save(request);
+            result.put("status", true);
+            result.put("message", "Rejected");
+        }
+
+        boolean success = (boolean) result.get("status");
+        if (success && isApproved) {
+            request.setRequestStatus(Constant.ACCEPTED);
+            request.setExecutionDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+            request.setExecutionDetails("SUCCESS");
+            userRequestRepository.save(request);
+        }
+
+        // Notification (To Requestor)
+        // Msg: "Your User Request (ID: 123) for User 1015698 has been ACCEPTED."
+        // Or: "Your User Request (ID: 123) ... has been REJECTED. Reason: ..."
+        String status = isApproved ? "ACCEPTED" : "REJECTED";
+        String notifMsg = String.format("Your Request (ID: %s) for User %s has been %s.", request.getRequestId(),
+                request.getTargetUserId(), status.toLowerCase());
+
+        if (!isApproved && dto.getRemarks() != null && !dto.getRemarks().isEmpty()) {
+            notifMsg += " Reason: " + dto.getRemarks();
+        }
+
+        // Pass requestorUserId to target specifically the maker
+        createNotification(request.getRequestorUserId(), null, "/user-management/create", notifMsg,
+                String.valueOf(request.getRequestId()));
+
+        return ResponseEntity
+                .ok(ResponseVO.>builder().statusCode(HttpStatus.OK).result(result).build());
+    }
+
+    private void handleAccept(UserRequest request, Map<String, Object> payloadMap, Map<String, Object> result,
+            UserRequestDto dto, String ip) {
+        User user = userRepository.findUserByUserId(request.getTargetUserId());
+        String type = request.getRequestType();
+
+        // 2. Validate existence based on Type
+        if (Constant.CREATE.equalsIgnoreCase(type)) {
+            if (user != null) {
+                throw new IllegalStateException("User with ID " + request.getTargetUserId() + " already exists.");
+            }
+            user = new User();
+            user.setCreatedAt(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+            user.setAccountStatus(Constant.ACTIVE);
+            user.setIsDeleted('N');
+            user.setUserWrongPasswordCount(0);
+        } else {
+            if (user == null) {
+                throw new ResourceNotFoundException("User not found with ID: " + request.getTargetUserId());
+            }
+        }
+
+        // 2. Map Fields (Create/Modify)
+        if (Constant.CREATE.equalsIgnoreCase(type) || Constant.MODIFY.equalsIgnoreCase(type)) {
+            user.setUserId(request.getTargetUserId());
+
+            // Map all common fields safely
+            if (payloadMap.containsKey("firstName"))
+                user.setFirstName((String) payloadMap.get("firstName"));
+            if (payloadMap.containsKey("middleName"))
+                user.setMiddleName((String) payloadMap.get("middleName"));
+            if (payloadMap.containsKey("lastName"))
+                user.setLastName((String) payloadMap.get("lastName"));
+            if (payloadMap.containsKey("email"))
+                user.setEmail((String) payloadMap.get("email"));
+
+            // ========== Phone number can be null ===========
+            String phone = (String) payloadMap.get("phoneNumber");
+            user.setPhoneNumber(phone != null ? phone.trim() : "");
+
+            // Branch mapping
+            if (payloadMap.get("branch") != null) {
+                user.setBranch(Integer.parseInt(String.valueOf(payloadMap.get("branch"))));
+            }
+
+            user.setUpdatedAt(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+            userRepository.save(user);
+
+            // Role mapping
+            if (payloadMap.get("roleId") != null) {
+                UserRole ur = userRoleRepository.getUserRolesByUserId(user.getUserId());
+                if (ur == null)
+                    ur = new UserRole();
+                ur.setUserId(user.getUserId());
+                ur.setRoleId(Integer.parseInt(String.valueOf(payloadMap.get("roleId"))));
+                userRoleRepository.save(ur);
+            }
+
+            // // Update User Role linkage
+            // if (payloadMap.containsKey("roleId")) {
+            // UserRole ur = userRoleRepository.getUserRolesByUserId(user.getUserId());
+            // if (ur == null) ur = new UserRole();
+            // ur.setUserId(user.getUserId());
+            // ur.setRoleId(Integer.parseInt(String.valueOf(payloadMap.get("roleId"))));
+            // userRoleRepository.save(ur);
+            // }
+
+        } else if (Constant.LOCK.equalsIgnoreCase(type)) {
+            user.setAccountStatus(Constant.LOCKED);
+            user.setUpdatedAt(LocalDateTime.now(ZoneId.of("Asia/Kolkata"))); // Fix for Lock
+            userRepository.save(user);
+        } else if (Constant.UNLOCK.equalsIgnoreCase(type)) {
+            user.setAccountStatus(Constant.ACTIVE);
+            user.setUpdatedAt(LocalDateTime.now(ZoneId.of("Asia/Kolkata"))); // Fix for Unlock
+            userRepository.save(user);
+        } else if (Constant.DELETE.equalsIgnoreCase(type)) {
+            userRepository.deleteById(user.getUserId());
+            log.info("User Id {} Deleted Permanently.", user.getUserId());
+        }
+
+        // 4. Success State (Only reached if no exception thrown)
+        result.put("status", true);
+        result.put("message", "User Updated Successfully");
+    }
+
+    @Override
+    public ResponseEntity getUserDetails(Map<String, String> params) {
+        ResponseVO> responseVo = new ResponseVO<>();
+
+        String rawUserId = params.get("id");
+        String userId = (rawUserId != null && !rawUserId.isBlank())
+                ? FortifySanitizerUtil.sanitizeSegment(rawUserId.trim(), "userId")
+                : null;
+        //Integer role = params.get("roleId") != null ? Integer.parseInt(params.get("roleId")) : null;
+        String roleParams = params.get("roleId");
+        Integer role = null;
+        if (roleParams != null && !roleParams.isBlank()) {
+            if (!roleParams.matches("^[0-9]{1,10}$")) {
+                throw new IllegalArgumentException("invalid roleid format");
+            }
+            role = FortifySanitizerUtil.sanitizeInt(roleParams, "roleId");
+        }
+
+        // Integer branch =
+        // params.get("branch")!=null?Integer.parseInt(params.get("branch")):null;
+        Map<String, Object> result = new HashMap<>();
+
+        if (userId != null && !userId.isBlank() && !userId.matches("^[A-Za-z0-9_-]{1,50}$")) {
+            throw new IllegalArgumentException("Invalid userId format");
+        }
+        // if (role != null && !role.isBlank() && !role.matches("^[0-9]{1,10}$")) {
+        // throw new IllegalArgumentException("Invalid roleId format");
+        // }
+        List> users = userRepository.getUsers(userId, role);
+        users = users.stream().filter(u -> {
+            Object roleId = u.get("role_id");
+            return roleId == null || Integer.parseInt(roleId.toString()) != 10;
+        }).toList();
+        if (users.isEmpty()) {
+            result.put("status", false);
+            result.put("message", "Users not found");
+        } else {
+            result.put("status", true);
+            result.put("message", String.format("%d users found ", users.size()));
+            result.put("users", users);
+        }
+        responseVo.setResult(result);
+        responseVo.setStatusCode(HttpStatusCode.valueOf(HttpStatus.OK.value()));
+        responseVo.setMessage(HttpStatus.OK.getReasonPhrase());
+        return new ResponseEntity<>(responseVo, responseVo.getStatusCode());
+    }
+
+    @Override
+    public ResponseEntity<ResponseVO>> getMyRequests(Map<String, String> params, String userId) {
+        List<UserRequestProjection> rawList = userRequestRepository.findUserRequestsByRequestorUserId(userId);
+        for (UserRequestProjection u : rawList) {
+            log.info("raw list : {}", u);
+        }
+        return processProjections(rawList, "myRequests");
+    }
+
+    @Override
+    @Transactional
+    public ResponseEntity cancelRequest(Map<String, Object> request, String userId) {
+
+        int requestId = FortifySanitizerUtil.sanitizeInt(request.get("requestId"), "requestId");
+        String cleanUserId = FortifySanitizerUtil.sanitizeSegment(userId, "userId");
+        String remarks = request.get("reason") != null ? (String) request.get("reason") : "No Remarks";
+        UserRequest userRequest = userRequestRepository.findByRequestIdAndRequestorUserId(requestId, cleanUserId)
+                .orElseThrow(() -> new SecurityException("Request not found or not owned by user:" + requestId));
+
+        if (!userRequest.getRequestorUserId().equals(cleanUserId)) {
+            log.warn("SECURITY VIOLATION: User {} attempted to cancel request {} owned by {}", cleanUserId, requestId,
+                    userRequest.getRequestorUserId());
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        // 3. State Check: Must be PENDING
+        if (!userRequest.getRequestStatus().equals(Constant.PENDING)) {
+            log.warn("Attempted to cancel a processed request. ID: {}, Status: {}", requestId,
+                    userRequest.getRequestStatus());
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+        }
+
+        // update cancel status
+        userRequest.setRequestStatus(Constant.CANCEL);
+        // update creator id as approver for cancel case
+        userRequest.setApproverUserId(cleanUserId);
+        userRequest.setApprovalDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+        userRequest.setReasonForRejection("CANCELLED BY USER: " + remarks);
+
+        userRequestRepository.save(userRequest);
+
+        createNotification(userRequest.getRequestorUserId(), null, "/user-create",
+                "User Request (ID: " + requestId + ") has been cancelled.", String.valueOf(requestId));
+
+        return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+                .message("Cancelled").result(Map.of("status", true)).build());
+
+    }
+
+    // @Override
+    // public ResponseEntity<ResponseVO>> validateUserId(String
+    // userId) {
+    // if (isInvalidUserId(userId)) {
+    // return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+    // .message("Invalid User Id format")
+    // .result(Map.of("valid", false, "reason",
+    // "'INVALID_USER_ID_FORMAT")).build());
+    // }
+    // boolean exists = (userRepository.existsByUserId(userId));
+    // return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+    // .message(exists ? "User already exists"
+    // : "User id does not exist")
+    // .result(Map.of("exists", exists)).build());
+    // }
+
+    @Override
+    public ResponseEntity<ResponseVO>> validateUserId(String userId) {
+
+        if (isInvalidUserId(userId)) {
+            return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+                    .message("Invalid User Id format")
+                    .result(Map.of("valid", false, "reason", "'INVALID_USER_ID_FORMAT")).build());
+        }
+
+        // boolean exists = (userRepository.existsByUserId(userId));
+
+        // 3. Perform Case-Insensitive Database Check
+        boolean exists = userRepository.existsByUserIdIgnoreCase(userId);
+        return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+                .message(exists ? "User already exists"
+                        : "User id does not exist")
+                .result(Map.of("exists", exists)).build());
+    }
+
+    private ResponseEntity<ResponseVO>> buildError(HttpStatus status, String msg) {
+        return ResponseEntity.status(status).body(ResponseVO.>builder().statusCode(status)
+                .message(msg).result(Map.of("status", false, "message", msg)).build());
+    }
+
+    private boolean isInvalidUserId(String userId) {
+        if (userId == null)
+            return true;
+        // String id = userId.toLowerCase();
+        String id = userId;
+        // Return TRUE if it DOES NOT match
+
+        return !id.matches(("(?i)^(vtcs|tcs|v)?\\d{7}$"));
+    }
+
+    /**
+     * Strict validation for F1/Bog Role (ID 11).
+     * Returns a ResponseEntity with error details if validation fails, otherwise
+     * returns null.
+     */
+    private void validateF1BogConstraints(String requestType, UserPayloadDto payload, User existingUser) {
+        Integer payloadRoleId = payload.getRoleId();
+
+        // 1. CREATE REQUEST Constraints
+        if (Constant.CREATE.equalsIgnoreCase(requestType)) {
+            if (payloadRoleId != null && payloadRoleId == RESTRICTED_F1_ROLE_ID) {
+                throw new IllegalArgumentException("Creation of F1/Bog (Role ID " + RESTRICTED_F1_ROLE_ID
+                        + ") users is not allowed via this request.");
+            }
+        }
+
+        // 2. MODIFY REQUEST Constraints
+        if (Constant.MODIFY.equalsIgnoreCase(requestType) && existingUser != null) {
+            // Fetch Current Role from DB
+            UserRole currentRoleEntity = userRoleRepository.getUserRolesByUserId(existingUser.getUserId());
+            int currentRoleId = (currentRoleEntity != null) ? currentRoleEntity.getRoleId() : -1;
+
+            // Validate Role Transitions
+            if (payloadRoleId != null) {
+                // Rule: If you are NOT currently an F1, you cannot become an F1
+                if (currentRoleId != RESTRICTED_F1_ROLE_ID && payloadRoleId == RESTRICTED_F1_ROLE_ID) {
+                    throw new IllegalArgumentException("Security Violation: Cannot change user role TO F1/Bog.");
+                }
+            }
+        }
+        // If we reached here, validation passed. No return needed as it's void.
+    }
+
+    private void createNotification(String targetUser, String roles, String url, String msg, String refId) {
+        notificationWriterService.createNotification(targetUser, roles, msg, url, refId, EVENT_SOURCE);
+    }
+}
+
+
+
+
+
+package com.tcs.userservice.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tcs.userservice.ResponseVO;
+import com.tcs.userservice.dto.*;
+import com.tcs.userservice.exception.ResourceNotFoundException;
+import com.tcs.userservice.model.*;
+import com.tcs.userservice.repository.*;
+import com.tcs.userservice.utility.ClobUtil;
+import com.tcs.userservice.utility.Constant;
+import com.tcs.userservice.utility.FortifySanitizerUtil;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Timestamp;
+import java.text.SimpleDateFormat;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class RoleRequestServiceImpl implements RoleRequestService {
+
+    // =============== CONFIGURATION CONSTANTS ======
+    private static final String EVENT_SOURCE = "USER_SERVICE";
+    private static final String REQUEST_TYPE_KEY = "ROLE_MANAGEMENT";
+    private static final List<Integer> HIDDEN_ROLE_IDS = List.of(10);
+    private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS");
+
+    private final RoleRequestRepository roleRequestRepository;
+    private final RoleRepository roleRepository;
+    private final ObjectMapper objectMapper;
+    private final RoleService roleService;
+    private final PermissionsRepository permissionsRepository;
+    private final RolePermissionsRepository rolePermissionsRepository;
+    private final CacheManager cacheManager;
+    private final PermissionConfigService permissionConfigService;
+    private final NotificationWriterService notificationWriterService;
+    private final PermissionCacheService permissionCacheService;
+    private final RbacCacheSyncService rbacCacheSyncService;
+    private final RoleAccessRepository roleAccessRepository;
+
+    @Override
+    @Transactional
+    public ResponseEntity<ResponseVO<RoleRequest>> createNewRoleRequest(RoleRequestCreateDto dto, String userId) {
+        // Extract payload for easy access
+        RolePayloadDto payload = dto.getRequestPayload();
+        String roleName = payload.getRoleName().trim();
+        String roleAccess = payload.getRoleAccess().trim();
+        boolean isCreate = Constant.CREATE.equalsIgnoreCase(dto.getRequestType());
+
+        // 1. Business Logic Validation
+        validateBusinessRules(isCreate, userId, dto.getTargetRoleId(), roleName, roleAccess);
+
+        // 2. Map to Entity
+        RoleRequest roleRequest = new RoleRequest();
+        roleRequest.setRequestType(dto.getRequestType());
+        roleRequest.setTargetRoleId(isCreate ? roleRequestRepository.getNewRoleIdOnCreation() : dto.getTargetRoleId());
+        roleRequest.setRequestorUserId(userId);
+        roleRequest.setRequestStatus(Constant.PENDING);
+        roleRequest.setRequestDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+
+        try {
+            // Store as JSON string in DB
+            roleRequest.setRequestPayload(objectMapper.writeValueAsString(payload));
+        } catch (JsonProcessingException e) {
+            log.error("JSON Parsing Error", e);
+            throw new IllegalArgumentException("Malformed JSON structure in request payload");
+        }
+
+        // ---
+        RoleRequest saved = roleRequestRepository.save(roleRequest);
+
+        // 1. Notification (To Approvers)
+        // Msg: "New Role Request (ID: 55) for Role 51 (MODIFY) is pending approval."
+        String notifMsg = String.format("New Role Request (ID: %s) for Role %s (%s) is pending approval.",
+                saved.getRequestId(), saved.getTargetRoleId(), saved.getRequestType());
+
+        NotificationConfigDto config = permissionConfigService.getConfig(REQUEST_TYPE_KEY);
+
+        createNotification(saved.getRequestorUserId(), // creator exclusion
+                config.getTargetRoles(), config.getTargetUrl(), notifMsg, String.valueOf(saved.getRequestId()));
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseVO.<RoleRequest>builder()
+                .statusCode(HttpStatus.CREATED).message("Request Created").result(saved).build());
+    }
+
+    @Override
+    public ResponseEntity<ResponseVO>> getPendingRoleRequests(String userId) {
+        List<UserRequestProjection> rawList = roleRequestRepository.findPendingRoleRequests(userId);
+        return processProjectionList(rawList, "pendingRequests");
+    }
+
+    @Override
+    public ResponseEntity<ResponseVO>> getMyRoleRequests(String userId) {
+        List<UserRequestProjection> rawList = roleRequestRepository.findMyPendingRoleRequests(userId);
+        return processProjectionList(rawList, "myRequests");
+    }
+
+    @Override
+    @Transactional
+    public ResponseEntity<ResponseVO>> acceptOrRejectRoleRequest(Map<String, Object> request,
+            String userId) {
+        String actionFlag = (String) request.get("actionFlag");
+        int requestId = FortifySanitizerUtil.sanitizeInt(request.get("requestId"), "requestId");
+        String cleanUserId = FortifySanitizerUtil.sanitizeSegment(userId, "userId");
+        String remarks = (String) request.getOrDefault("remarks", "No Remarks: Rejected by approver");
+
+        // RoleRequest roleRequest =
+        // roleRequestRepository.findRoleRequestByRequestId(requestId);
+        RoleRequest roleRequest = roleRequestRepository.findByRequestIdAndRequestorUserIdNot(requestId, cleanUserId)
+                .orElseThrow(() -> new SecurityException(
+                        "Role request not found or self-approval is not allowed:" + requestId));
+        roleRequest.setApproverUserId(cleanUserId);
+        roleRequest.setApprovalDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+
+        Map<String, Object> result = new HashMap<>();
+        boolean isApproved = Constant.ACCEPT.equalsIgnoreCase(actionFlag);
+
+        performUpdateOperation(result, actionFlag, roleRequest, remarks);
+
+        // Notification (To Requestor)
+        // Msg: "Your Role Request (ID: 55) for Role 51 has been ACCEPTED."
+        String status = isApproved ? "ACCEPTED" : "REJECTED";
+        String notifMsg = String.format("Your Role Request (ID: %s) for Role %s has been %s.",
+                roleRequest.getRequestId(), roleRequest.getTargetRoleId(), status);
+
+        if (!isApproved) {
+            notifMsg += " Reason: " + roleRequest.getReasonForRejection();
+        }
+
+        createNotification(roleRequest.getRequestorUserId(), null, "/role-management", notifMsg,
+                String.valueOf(roleRequest.getRequestId()));
+
+        return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+                .message((String) result.get(Constant.MESSAGE)).result(result).build());
+    }
+
+    @Override
+    @Transactional
+    public ResponseEntity<ResponseVO>> cancelRoleRequest(Map<String, Object> request,
+            String userId) {
+        int requestId = FortifySanitizerUtil.sanitizeInt(request.get("requestId"), "requestId");
+        String cleanUserId = FortifySanitizerUtil.sanitizeSegment(userId, "userId");
+        String remarks = request.get("reason") != null ? (String) request.get("reason") : "No Remarks";
+
+        RoleRequest roleRequest = roleRequestRepository.findByRequestIdAndRequestorUserId(requestId, cleanUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Request not found with ID: " + requestId));
+        if (roleRequest == null) {
+            throw new ResourceNotFoundException("Request not found with ID: " + requestId);
+        }
+
+        if (!roleRequest.getRequestorUserId().equals(cleanUserId)) {
+            throw new AccessDeniedException("You are not authorized to cancel this request.");
+        }
+
+        if (!Constant.PENDING.equals(roleRequest.getRequestStatus())) {
+            log.warn("Attempted to cancel a processed request. ID: {}, Status: {}", requestId,
+                    roleRequest.getRequestStatus());
+            throw new IllegalStateException("Only PENDING requests can be cancelled.");
+        }
+
+        // update cancel status
+        roleRequest.setRequestStatus(Constant.CANCEL);
+        // update creator id as approver for cancel case
+        roleRequest.setApproverUserId(cleanUserId);
+        roleRequest.setApprovalDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+        roleRequest.setReasonForRejection("CANCELLED BY USER: " + remarks);
+
+        roleRequestRepository.save(roleRequest);
+
+        createNotification(roleRequest.getRequestorUserId(), null, "/role-management",
+                "Role Request (ID: " + requestId + ") has been cancelled.", String.valueOf(requestId));
+
+        return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+                .message("Cancelled").result(Map.of("status", true)).build());
+    }
+
+    @Override
+    public ResponseEntity<ResponseVO>> getAllRoles(Map<String, Object> request, int userRoleId) {
+        boolean includePermissions = Boolean.parseBoolean(String.valueOf(request.get("permissions")));
+        List<RoleDto> roles = roleService.getAllRolesWithPermissions(includePermissions);
+
+        // If user is in HIDDEN_ROLE_IDS, they see everything
+        boolean isPrivileged = HIDDEN_ROLE_IDS.contains(userRoleId);
+
+        if (!isPrivileged && roles != null) {
+            roles = roles.stream()
+                    .filter(r -> !HIDDEN_ROLE_IDS.contains(r.getRoleId()))
+                    .collect(Collectors.toList());
+        }
+
+        return ResponseEntity.ok(ResponseVO.>builder()
+                .statusCode(HttpStatus.OK)
+                .result(Map.of("roles", roles))
+                .build());
+    }
+
+    @Override
+    public ResponseEntity<ResponseVO<List<PermissionDto>>> getAllPermissions(Integer roleId) {
+
+        // Fetch permissions evaluated against the Eligibility Matrix
+        List<Permissions> permissions = permissionsRepository.findEligiblePermissions(roleId);
+
+        List<PermissionDto> dtos = permissions.stream().map(p -> PermissionDto.builder()
+                .id(p.getMenuId())
+                .title(p.getMenuTitle())
+                .icon(p.getMenuIcon())
+                .menuSubmenu(p.getMenuSubmenu())
+                .description(p.getMenuDescription())
+                .menuAction(p.getMenuAction())
+                .isRestricted(p.getIsRestricted())
+                .build())
+                .collect(Collectors.toList());
+
+        return ResponseEntity
+                .ok(ResponseVO.<List<PermissionDto>>builder().statusCode(HttpStatus.OK).result(dtos).build());
+    }
+
+    /**
+     * Saves the display order of permissions for a given role.
+     * <p>
+     * Note: this is a direct write, no notifications triggered from here.
+     */
+    @Override
+    public ResponseEntity<?> savePermissionOrder(PermissionOrderDto payload) {
+        // 1. Logic Check (Business Validation)
+        if (payload.getPermissions() == null || payload.getPermissions().isEmpty()) {
+            throw new IllegalArgumentException("No permissions provided in the request.");
+        }
+
+        // 2. Mapping logic
+        List<RolePermissions> newPermissions = payload.getPermissions().stream().map(p -> {
+            RolePermissions rp = new RolePermissions();
+            RolePermissionId newId = new RolePermissionId(payload.getSelectedRole(), p.getId());
+            rp.setId(newId);
+            rp.setPermissionOrder(p.getOrder());
+            return rp;
+        }).collect(Collectors.toList());
+
+        // 3. Database Operation
+        // Let DataIntegrityViolationException or TransactionSystemException bubble up
+        rolePermissionsRepository.saveAll(newPermissions);
+
+        // 4. Clean Success Response
+        return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+                .message("Permissions saved successfully").result(Map.of("savedCount", newPermissions.size())).build());
+    }
+
+    @Override
+    public ResponseEntity<ResponseVO>> forceSyncRbacCache() {
+        int rolesProcessed = rbacCacheSyncService.synchronizeAllCaches();
+
+        return ResponseEntity.ok(ResponseVO.>builder()
+                .statusCode(HttpStatus.OK)
+                .message("RBAC and Config Caches successfully synchronized.")
+                .result(Map.of("rolesProcessed", rolesProcessed))
+                .build());
+    }
+
+    // =========================================== HELPERS
+    // =======================================================
+
+    private void performUpdateOperation(Map<String, Object> result, String actionFlag, RoleRequest roleRequest,
+            String remarks) {
+        if (actionFlag.equalsIgnoreCase(Constant.ACCEPT)) {
+            // Read CLOB payload safely
+            String jsonPayload = ClobUtil.clobToString(roleRequest.getRequestPayload());
+            RoleRequestPayload payload;
+            try {
+                payload = objectMapper.readValue(jsonPayload, RoleRequestPayload.class);
+            } catch (JsonProcessingException e) {
+                log.error("Failed to parse RoleRequest payload for ID: {}", roleRequest.getRequestId());
+                throw new IllegalArgumentException("Invalid payload format in request storage.");
+            }
+
+            // 1. Get the Reserved ID from the Request
+            int roleId = roleRequest.getTargetRoleId();
+
+            Role role = roleRepository.findRoleByRoleId(roleId);
+
+            boolean isCreate = Constant.CREATE.equalsIgnoreCase(roleRequest.getRequestType());
+
+            if (isCreate) {
+                if (role != null) {
+                    throw new IllegalArgumentException("Role ID " + roleId + " already exists. Cannot Create.");
+                }
+                role = new Role();
+                role.setRoleId(roleId);
+            } else {
+                if (role == null) {
+                    throw new ResourceNotFoundException("Role ID " + roleId + " not found for Update.");
+                }
+            }
+
+            role.setRoleName(payload.getRoleName());
+            role.setDescription(payload.getDescription());
+            role.setStatus(Constant.ACTIVE);
+
+            roleRepository.save(role);
+            savePermissions(payload, roleId);
+
+            // 1. Evict the notification permissions Cache
+            evictPermissionCache(payload.getPermissions());
+
+            // 2. INSTANT REDIS REFRESH
+            permissionCacheService.refreshRolePermissions((long) roleId);
+
+            roleRequest.setRequestStatus(Constant.ACCEPTED);
+            roleRequest.setExecutionDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+            roleRequest.setExecutionDetails("SUCCESS");
+            roleRequestRepository.save(roleRequest);
+
+            result.put(Constant.STATUS, true);
+            result.put(Constant.MESSAGE, isCreate ? "Role Created" : "Role Updated");
+        } else {
+            // REJECT Logic
+            roleRequest.setRequestStatus(Constant.REJECTED);
+            roleRequest.setReasonForRejection(remarks);
+            roleRequest.setExecutionDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+            roleRequest.setExecutionDetails("SUCCESS");
+            roleRequestRepository.save(roleRequest);
+
+            result.put(Constant.STATUS, true);
+            result.put(Constant.MESSAGE, "Request Rejected");
+        }
+    }
+
+    private void evictPermissionCache(List<PermissionList> permissions) {
+        if (permissions == null || permissions.isEmpty())
+            return;
+
+        Set<Integer> ids = permissions.stream().map(PermissionList::getId).collect(Collectors.toSet());
+        List<String> keys = permissionsRepository.findMappedRequestTypeByMenuId(ids);
+
+        Cache cache = cacheManager.getCache("notification_configs");
+        if (cache != null && keys != null) {
+            keys.forEach(cache::evict);
+        }
+    }
+
+    private void savePermissions(RoleRequestPayload payload, int roleId) {
+        List<PermissionList> newPerms = payload.getPermissions();
+        if (newPerms == null)
+            return;
+
+        // 1. Fetch the authoritative list of what this role is ACTUALLY allowed to have
+        List<Permissions> eligiblePermissions = permissionsRepository.findEligiblePermissions(roleId);
+        Set<Integer> eligibleMenuIds = eligiblePermissions.stream()
+                .map(Permissions::getMenuId)
+                .collect(Collectors.toSet());
+
+        // 2. Cross-check incoming payload against the allowed list
+        for (PermissionList incomingPerm : newPerms) {
+            if (!eligibleMenuIds.contains(incomingPerm.getId())) {
+                log.error("SECURITY VIOLATION: Attempted to assign restricted/invalid MENU_ID {} to ROLE_ID {}",
+                        incomingPerm.getId(), roleId);
+                throw new SecurityException("Payload contains restricted permissions not authorized for this role.");
+            }
+        }
+
+        // 3. If validation passes, proceed with saving
+        List<RolePermissions> current = rolePermissionsRepository.findByIdRoleId(roleId);
+        rolePermissionsRepository.deleteAll(current);
+        rolePermissionsRepository.flush();
+
+        List<RolePermissions> toSave = newPerms.stream().map(p -> {
+            RolePermissions rp = new RolePermissions();
+            rp.setId(new RolePermissionId(roleId, p.getId()));
+            rp.setPermissionOrder(p.getOrder());
+            return rp;
+        }).collect(Collectors.toList());
+
+        rolePermissionsRepository.saveAll(toSave);
+    }
+
+    private void createNotification(String targetUser, String roles, String url, String msg, String refId) {
+        notificationWriterService.createNotification(targetUser, roles, msg, url, refId, EVENT_SOURCE);
+    }
+
+    /**
+     * Common processor to convert CLOB to String
+     */
+    private ResponseEntity<ResponseVO>> processProjectionList(List<UserRequestProjection> rawList,
+            String keyName) {
+        List> processedList = rawList.stream().map(req -> {
+            Map<String, Object> map = new HashMap<>();
+            map.put("requestId", req.getRequestId());
+            map.put("requestType", req.getRequestType());
+            map.put("requestorUserId", req.getRequestorUserId());
+            map.put("targetRoleId", req.getTargetRoleId());
+            map.put("requestStatus", req.getRequestStatus());
+            map.put("requestDate", formatTimestamp(req.getRequestDate()));
+            map.put("requestPayload", ClobUtil.clobToString(req.getRequestPayload()));
+
+            // add approver details
+            map.put("approverId", req.getApproverUserId());
+            map.put("approvalDate", formatTimestamp(req.getApprovalDate()));
+            map.put("rejectionReason", req.getReasonForRejection());
+            return map;
+        }).collect(Collectors.toList());
+
+        Map<String, Object> result = new HashMap<>();
+        result.put(keyName, processedList);
+        result.put("count", processedList.size());
+
+        return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+                .message("Fetched " + processedList.size() + " requests").result(result).build());
+    }
+
+    /**
+     * Executes Database-dependent business validations (Conflicts, existences,
+     * etc.)
+     */
+    // private void validateBusinessRules(boolean isCreate, Integer roleId, String
+    // roleName, String roleAccess) {
+    // if (isCreate) {
+    // if (roleId != null) {
+    // Role existingRole = roleRepository.findRoleByRoleId(roleId);
+    // if (existingRole != null) {
+    // throw new IllegalArgumentException("Role ID " + roleId + " already exists.");
+    // }
+    // }
+    // // Check Master Table
+    // if (roleRepository.existsByRoleNameIgnoreCase(roleName.trim())) {
+    // throw new IllegalArgumentException(
+    // "Role Name '" + roleName + "' already exists. Please choose a different
+    // name.");
+    // }
+
+    // // Check Access Master Table
+    // if (!roleAccessRepository.existsByAccessFlagIgnoreCase(roleAccess.trim())) {
+    // throw new IllegalArgumentException(
+    // "The specified role access '" + roleAccess.trim()
+    // + "' is not valid. Please provide a valid access.");
+    // }
+
+    // // Check Pending Requests
+    // if
+    // (roleRequestRepository.countPendingRoleRequestsByRoleName(roleName.trim().toLowerCase())
+    // > 0) {
+    // throw new IllegalArgumentException(
+    // "The request for Role Name '" + roleName + "' is already pending approval.");
+    // }
+    // } else {
+    // // Modification Validation
+    // if (roleRequestRepository.countPendingRoleRequests(roleId) > 0) {
+    // throw new IllegalArgumentException("A pending request already exists for Role
+    // ID " + roleId);
+    // }
+    // }
+    // }
+    /**
+     * Executes Database-dependent business validations (Conflicts, existences,
+     * etc.)
+     */
+    private void validateBusinessRules(boolean isCreate, String actorUserId, Integer roleId,
+            String roleName, String roleAccess) {
+        if (actorUserId == null || actorUserId.isBlank()) {
+            throw new SecurityException("Authenticated user ID is required.");
+        }
+        FortifySanitizerUtil.sanitizeSegment(actorUserId.trim(), "userId");
+        Integer cleanRoleId = roleId != null ? FortifySanitizerUtil.sanitizeInt(roleId, "roleId") : null;
+        if (cleanRoleId != null && cleanRoleId <= 0) {
+            throw new IllegalArgumentException("Role ID must be a positive number.");
+        }
+
+        if (isCreate) {
+            if (cleanRoleId != null) {
+                Role existingRole = roleRepository.findRoleByRoleId(cleanRoleId);
+                if (existingRole != null) {
+                    throw new IllegalArgumentException("Role ID " + cleanRoleId + " already exists.");
+                }
+            }
+            // Check Master Table
+            if (roleRepository.existsByRoleNameIgnoreCase(roleName.trim())) {
+                throw new IllegalArgumentException(
+                        "Role Name '" + roleName + "' already exists. Please choose a different name.");
+            }
+
+            // Check Access Master Table
+            if (!roleAccessRepository.existsByAccessFlagIgnoreCase(roleAccess.trim())) {
+                throw new IllegalArgumentException(
+                        "The specified role access '" + roleAccess.trim()
+                                + "' is not valid. Please provide a valid access.");
+            }
+
+            // Check Pending Requests
+            if (roleRequestRepository.countPendingRoleRequestsByRoleName(roleName.trim().toLowerCase()) > 0) {
+                throw new IllegalArgumentException(
+                        "The request for Role Name '" + roleName + "' is already pending approval.");
+            }
+        } else {
+            if (cleanRoleId == null) {
+                throw new IllegalArgumentException("Role ID is required for modification.");
+            }
+            // Modification Validation
+            if (roleRequestRepository.countPendingRoleRequests(cleanRoleId) > 0) {
+                throw new IllegalArgumentException("A pending request already exists for Role ID " + cleanRoleId);
+            }
+        }
+    }
+
+    private String formatTimestamp(LocalDateTime ts) {
+
+        return ts == null ? null : ts.format(FORMATTER);
+    }
+
+    @Override
+    public ResponseEntity<ResponseVO>> getRoleAccessList() {
+        List<RoleAccess> roleAccessList = roleAccessRepository.findByAccessStatusIgnoreCase("Active");
+
+        return ResponseEntity.ok(ResponseVO.>builder().statusCode(HttpStatus.OK)
+                .result(Map.of("roleAccessList", roleAccessList)).build());
+    }
+
+}
+
 
