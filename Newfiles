@@ -1,48 +1,201 @@
-    /**
-     * Executes Database-dependent business validations (Conflicts, existences,
-     * etc.)
-     */
-    private void validateBusinessRules(boolean isCreate, String actorUserId, Integer roleId,
-                                       String roleName, String roleAccess) {
-        if (actorUserId == null || actorUserId.isBlank()) {
-            throw new SecurityException("Authenticated user ID is required.");
+package com.tcs.userservice.utility;
+
+public final class FortifySanitizerUtil {
+
+    public static final String ALLOWED_CHARS =
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-(). ";
+    public static final String ALLOWED_DIGITS = "0123456789";
+
+    private FortifySanitizerUtil() {
+    }
+
+    public static String sanitizeSegment(String value, String fieldName) {
+        if (value == null || value.isEmpty() || value.contains("..")) {
+            throw new IllegalArgumentException("Invalid characters in " + fieldName);
         }
-        if (roleId != null && roleId <= 0) {
-            throw new IllegalArgumentException("Role ID must be a positive number.");
+        StringBuilder clean = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            int idx = ALLOWED_CHARS.indexOf(c);
+            if (idx < 0) {
+                throw new IllegalArgumentException("Invalid character in " + fieldName);
+            }
+            clean.append(ALLOWED_CHARS.charAt(idx));
         }
+        return clean.toString();
+    }
 
-        if (isCreate) {
-            if (roleId != null) {
-                Role existingRole = roleRepository.findRoleByRoleId(roleId);
-                if (existingRole != null) {
-                    throw new IllegalArgumentException("Role ID " + roleId + " already exists.");
-                }
+    public static int sanitizeInt(Object rawValue, String fieldName) {
+        return Integer.parseInt(extractCleanDigits(rawValue, fieldName));
+    }
+
+    public static long sanitizeLong(Object rawValue, String fieldName) {
+        return Long.parseLong(extractCleanDigits(rawValue, fieldName));
+    }
+
+    private static String extractCleanDigits(Object rawValue, String fieldName) {
+        if (rawValue == null) {
+            throw new IllegalArgumentException(fieldName + " cannot be null");
+        }
+        String str = rawValue.toString().trim();
+        if (str.isEmpty()) {
+            throw new IllegalArgumentException(fieldName + " cannot be empty");
+        }
+        StringBuilder clean = new StringBuilder(str.length());
+        for (int i = 0; i < str.length(); i++) {
+            char c = str.charAt(i);
+            int idx = ALLOWED_DIGITS.indexOf(c);
+            if (idx < 0) {
+                throw new IllegalArgumentException("Invalid digit in " + fieldName);
             }
-            // Check Master Table
-            if (roleRepository.existsByRoleNameIgnoreCase(roleName.trim())) {
-                throw new IllegalArgumentException(
-                        "Role Name '" + roleName + "' already exists. Please choose a different name.");
+            clean.append(ALLOWED_DIGITS.charAt(idx));
+        }
+        return clean.toString();
+    }
+}
+
+
+
+
+
+
+    @Transactional(readOnly = true)
+    public void refreshRolePermissions(Long roleId) {
+        if (roleId == null || roleId <= 0) {
+            log.warn("Ignored invalid roleID for cache refresh:{}", roleId);
+            return;
+        }
+        long cleanRoleId = FortifySanitizerUtil.sanitizeLong(roleId, "roleId");
+
+        List<Permissions> perms = permissionRepository.findAllByRoleId(cleanRoleId);
+        String redisKey = "RBAC::PERMISSIONS::" + cleanRoleId;
+
+        // 1. Delete main permissions key
+        redisTemplate.delete(redisKey);
+
+        // 2. Find and delete all stale OPS keys for this role
+        Set<String> staleOpsKeys = redisTemplate.keys("RBAC::OPS::" + cleanRoleId + "::*");
+     
+        if (staleOpsKeys != null && !staleOpsKeys.isEmpty()) {
+            redisTemplate.delete(staleOpsKeys);
+            log.debug("Deleted {} stale OPS keys for Role {}", staleOpsKeys.size(), 
             }
 
-            // Check Access Master Table
-            if (!roleAccessRepository.existsByAccessFlagIgnoreCase(roleAccess.trim())) {
-                throw new IllegalArgumentException(
-                        "The specified role access '" + roleAccess.trim()
-                                + "' is not valid. Please provide a valid access.");
-            }
 
-            // Check Pending Requests
-            if (roleRequestRepository.countPendingRoleRequestsByRoleName(roleName.trim().toLowerCase()) > 0) {
-                throw new IllegalArgumentException(
-                        "The request for Role Name '" + roleName + "' is already pending approval.");
-            }
-        } else {
-            if (roleId == null) {
-                throw new IllegalArgumentException("Role ID is required for modification.");
-            }
-            // Modification Validation
-            if (roleRequestRepository.countPendingRoleRequests(roleId) > 0) {
-                throw new IllegalArgumentException("A pending request already exists for Role ID " + roleId);
-            }
+
+
+    @Transactional(readOnly = true)
+    public void refreshRolesByPermissionId(Long permissionId) {
+        if (permissionId == null || permissionId <= 0) {
+            log.warn("Ignored invalid permissionId for cache refresh:{}", permissionId);
+            return;
+        }
+        long cleanPermissionId = FortifySanitizerUtil.sanitizeLong(permissionId, "permissionId");
+
+        // Query DB: Find all Role IDs associated with this Permission ID
+        // You'll need to add this query to your Repository
+        List<Long> affectedRoleIds = rolePermissionsRepository.findRoleIdsByPermissionId(cleanPermissionId);
+        log.info("Permission {} changed. Refreshing {} affected roles.", cleanPermissionId, affectedRoleIds.size());
+        for (Long affectedRoleId : affectedRoleIds) {
+            refreshRolePermissions(affectedRoleId);
         }
     }
+
+
+
+
+
+            String targetUserId = dto.getTargetUserId();
+        String requestType = dto.getRequestType();
+        UserPayloadDto payload = dto.getRequestPayload();
+
+        // 1. Mandatory & Format Validations
+        if (targetUserId == null || targetUserId.trim().isEmpty()) {
+            throw new IllegalArgumentException("User Id is mandatory");
+        }
+        if (isInvalidUserId(targetUserId)) {
+            throw new IllegalArgumentException("Invalid User Id format.");
+        }
+
+        // 3. Conflict & State Checks
+        if (userId == null || userId.isBlank()) {
+            throw new SecurityException("Authenticated user id is required.");
+        }
+        String cleanUserId = FortifySanitizerUtil.sanitizeSegment(userId.trim(), "userId");
+        String cleanTargetUserId = FortifySanitizerUtil.sanitizeSegment(targetUserId.trim(), "targetUserId");
+
+        if (userRequestRepository.countUserPendingRequests(cleanTargetUserId) > 0) {
+            throw new IllegalStateException("A pending request already exists for this User ID.");
+        }
+
+
+
+
+
+    @Override
+    @Transactional
+    public ResponseEntity<ResponseVO>> acceptOrRejectUserRequest(UserRequestDto dto,
+                                                                                   String ipAddress, String userId) {
+        long cleanRequestId = FortifySanitizerUtil.sanitizeLong(dto.getRequestId(), "requestId");
+        String cleanUserId = FortifySanitizerUtil.sanitizeSegment(userId, "userId");
+
+        UserRequest request = userRequestRepository.findByRequestIdAndRequestorUserIdNot(cleanRequestId, cleanUserId)
+                .orElseThrow(() -> new SecurityException(
+                        "Request not found or self-approval is not allowed:" + cleanRequestId));
+        request.setApproverUserId(cleanUserId);
+        request.setApprovalDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+
+        // set values to dto for logging purpose
+        dto.setRequesterUserId(request.getRequestorUserId());
+        dto.setRequestType(request.getRequestType());
+        
+
+
+
+
+    @Override
+    public ResponseEntity<ResponseVO>> getUserDetails(Map<String, String> params) {
+        ResponseVO> responseVo = new ResponseVO<>();
+
+        String rawUserId = params.get("id");
+        String userId = (rawUserId != null && !rawUserId.isBlank())
+                ? FortifySanitizerUtil.sanitizeSegment(rawUserId.trim(), "userId")
+                : null;
+
+        String rawRole = params.get("roleId");
+        Integer role = (rawRole != null && !rawRole.isBlank())
+                ? FortifySanitizerUtil.sanitizeInt(rawRole, "roleId")
+                : null;
+
+        Map<String, Object> result = new HashMap<>();
+
+        if (userId != null && !userId.matches("^[A-Za-z0-9_-]{1,50}$")) {
+            throw new IllegalArgumentException("Invalid userId format");
+        }
+
+        List> users = userRepository.getUsers(userId, role);
+
+
+
+
+
+            @Override
+    @Transactional
+    public ResponseEntity<ResponseVO>> acceptOrRejectRoleRequest(Map<String, Object> request,
+                                                                                   String userId) {
+        String actionFlag = (String) request.get("actionFlag");
+        int requestId = FortifySanitizerUtil.sanitizeInt(request.get("requestId"), "requestId");
+        String cleanUserId = FortifySanitizerUtil.sanitizeSegment(userId, "userId");
+        String remarks = (String) request.getOrDefault("remarks", "No Remarks: Rejected by approver");
+
+        RoleRequest roleRequest = roleRequestRepository.findByRequestIdAndRequestorUserIdNot(requestId, cleanUserId)
+                .orElseThrow(() -> new SecurityException(
+                        "Role request not found or self-approval is not allowed:" + requestId));
+        roleRequest.setApproverUserId(cleanUserId);
+        roleRequest.setApprovalDate(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+
+        
+
+
+
+            
