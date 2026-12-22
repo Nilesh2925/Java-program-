@@ -1,1 +1,13 @@
+ObjectMapper cacheMapper = redisObjectMapper.copy();
+cacheMapper.registerModule(new JavaTimeModule());
+cacheMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
+PolymorphicTypeValidator typeValidator = BasicPolymorphicTypeValidator.builder()
+        .allowIfSubType("com.tcs.userservice.")
+        .allowIfSubType("java.util.")
+        .allowIfSubType("java.time.")
+        .build();
+cacheMapper.activateDefaultTyping(typeValidator, ObjectMapper.DefaultTyping.NON_FINAL);
+
+GenericJackson2JsonRedisSerializer serializer =
+        new GenericJackson2JsonRedisSerializer(cacheMapper);
